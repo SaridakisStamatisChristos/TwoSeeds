@@ -27,4 +27,5 @@ jobs:
         with: { node-version: 22, cache: npm }
       - run: npm ci
       - run: npx playwright install --with-deps ${{ matrix.browser }}
-      - run: npm run test:browser -- ${{ matrix.browser }}
+      # Firefox only draws WebGL 2 without a graphics card when it has a screen, so give it a virtual one.
+      - run: xvfb-run -a npm run test:browser -- ${{ matrix.browser }}

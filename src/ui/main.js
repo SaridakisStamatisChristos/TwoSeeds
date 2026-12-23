@@ -520,7 +520,7 @@ try {
   view = new MapView($('map'), $('labels'));
   connectMap();
 } catch (error) {
-  console.error(error);
+  console.error(`The map cannot be drawn: ${error.message}`);
   $('map-message').textContent = 'This browser cannot draw the map, because WebGL 2 is off. The war still runs, and the log works.';
   $('map-message').hidden = false;
 }

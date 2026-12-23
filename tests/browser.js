@@ -12,7 +12,7 @@ const server = await serve(0);
 const home = `http://localhost:${server.address().port}/`;
 const browser = await playwright[name].launch(name === 'chromium'
   ? { executablePath: process.env.CHROME, args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--no-sandbox'] }
-  : name === 'firefox' ? { firefoxUserPrefs: { 'webgl.force-enabled': true } } : {}); // test machines have no graphics card
+  : name === 'firefox' ? { headless: !process.env.DISPLAY, firefoxUserPrefs: { 'webgl.force-enabled': true } } : {}); // test machines have no graphics card
 const problems = [];
 
 async function open(options, address = home) {
