@@ -4,12 +4,16 @@
   "description": "Two seeds grow armies of real neural networks that fight, learn and evolve while you watch.",
   "private": true,
   "type": "module",
-  "engines": { "node": ">=22" },
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
     "start": "node serve.js",
     "war": "node cli.js",
     "test": "node --test tests/engine.test.js",
     "test:browser": "node tests/browser.js"
   },
-  "devDependencies": { "playwright": "1.56.1" }
+  "devDependencies": {
+    "playwright": "1.66.1"
+  }
 }
