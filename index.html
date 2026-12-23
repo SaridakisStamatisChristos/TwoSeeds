@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Two Seeds</title>
+<meta name="claude:search" content="A war game you watch. Type two seeds and each grows an army of small neural networks that fight over a hex map, evolving as they capture land. A plain-language war log reports what changed, and any tile's brain can be opened and inspected. Printed in blue and red ink on yellow. Also: neuroevolution simulation, AI battle, artificial life.">
+<meta name="description" content="Type two seeds. Each grows an army of real neural networks that fight, learn and evolve while you watch.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#ffc931">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23ffc931'/%3E%3Ccircle cx='11' cy='16' r='7' fill='%232347c5'/%3E%3Ccircle cx='21' cy='16' r='7' fill='%23d62839' style='mix-blend-mode:multiply'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<main>
+  <section class="field" aria-label="The war">
+    <form id="setup">
+      <h1>Two Seeds</h1>
+      <div class="rivals">
+        <input id="seed-a" class="a" aria-label="First seed" maxlength="24" autocomplete="off" spellcheck="false" required>
+        <span>against</span>
+        <input id="seed-b" class="b" aria-label="Second seed" maxlength="24" autocomplete="off" spellcheck="false" required>
+      </div>
+      <div class="launch">
+        <label>Map <input id="map-number" type="number" min="1" max="99999" inputmode="numeric" required></label>
+        <button type="button" id="random">Surprise me</button>
+        <button type="submit" class="main">Start war</button>
+      </div>
+    </form>
+
+    <div class="map">
+      <canvas id="map" aria-label="The map. Tap a tile to open its brain."></canvas>
+      <canvas id="labels" aria-hidden="true"></canvas>
+      <p id="map-message" hidden></p>
+    </div>
+
+    <div class="timeline">
+      <p class="score"><strong id="share-a" class="a"></strong><span id="when"></span><strong id="share-b" class="b"></strong></p>
+      <div class="chart">
+        <canvas id="chart" aria-hidden="true"></canvas>
+        <input id="scrub" type="range" min="0" max="0" value="0" step="1" aria-label="Year shown on the map">
+      </div>
+      <div class="controls">
+        <button type="button" id="play" class="main">Pause</button>
+        <div class="choice" role="group" aria-label="Speed">
+          <button type="button" data-speed="slow" aria-pressed="false">Slow</button>
+          <button type="button" data-speed="normal" aria-pressed="true">Normal</button>
+          <button type="button" data-speed="fast" aria-pressed="false">Fast</button>
+        </div>
+        <div class="choice" role="group" aria-label="Map colours">
+          <button type="button" data-view="armies" aria-pressed="true">Armies</button>
+          <button type="button" data-view="families" aria-pressed="false">Brain families</button>
+        </div>
+        <div class="choice" role="group" aria-label="Zoom">
+          <button type="button" id="zoom-out" aria-label="Zoom out">−</button>
+          <button type="button" id="zoom-in" aria-label="Zoom in">+</button>
+        </div>
+        <button type="button" id="look">Look inside</button>
+      </div>
+    </div>
+  </section>
+
+  <section class="log" aria-labelledby="log-title">
+    <header>
+      <h2 id="log-title">War log</h2>
+      <div class="choice" role="group" aria-label="Log detail">
+        <button type="button" data-detail="story" aria-pressed="true">Story</button>
+        <button type="button" data-detail="numbers" aria-pressed="false">Numbers</button>
+      </div>
+    </header>
+    <div id="result" hidden>
+      <p id="result-text"></p>
+      <button type="button" id="next-map" class="main">Next map</button>
+    </div>
+    <ol id="entries" aria-live="off"></ol>
+    <div id="numbers" hidden><table>
+      <thead><tr><th>Year</th><th>Land</th><th>Troops</th><th>Attack rate</th><th>Copies</th><th>Battles</th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table></div>
+    <footer>
+      <button type="button" id="share">Copy challenge</button>
+      <button type="button" id="copy-log">Copy log</button>
+      <button type="button" id="save-log">Save log</button>
+      <p id="note" role="status"></p>
+    </footer>
+  </section>
+</main>
+
+<dialog id="inside" aria-labelledby="inside-title">
+  <header>
+    <h2 id="inside-title">Look inside</h2>
+    <div class="choice" role="tablist" aria-label="Look inside">
+      <button type="button" role="tab" id="tab-brain" aria-controls="page-brain" aria-selected="true">The brain</button>
+      <button type="button" role="tab" id="tab-rules" aria-controls="page-rules" aria-selected="false">The rules</button>
+      <button type="button" role="tab" id="tab-code" aria-controls="page-code" aria-selected="false">The code</button>
+    </div>
+    <button type="button" id="close" aria-label="Close">Close</button>
+  </header>
+
+  <div role="tabpanel" id="page-brain" aria-labelledby="tab-brain">
+    <div class="brain-text">
+      <h3 id="brain-name"></h3>
+      <p id="brain-order"></p>
+      <p id="brain-facts"></p>
+      <div id="looks" role="group" aria-label="The six directions this tile looks in"></div>
+      <p class="hint">Each number is how much the brain wants to go that way. The highest number above zero wins.</p>
+      <p id="brain-change"></p>
+    </div>
+    <div class="brain-net">
+      <div class="choice" role="group" aria-label="Which brain to show">
+        <button type="button" data-brain="now" aria-pressed="true">Today</button>
+        <button type="button" data-brain="then" aria-pressed="false">Year 0 ancestor</button>
+        <button type="button" data-brain="change" aria-pressed="false">What evolved</button>
+      </div>
+      <svg id="network" role="img" aria-label="The neural network: inputs on the left, hidden cells in the middle, decisions on the right"></svg>
+      <p class="hint">Teal links push a cell up, orange links hold it down, and thicker means stronger. Bigger circles are more active for the chosen direction.</p>
+    </div>
+  </div>
+
+  <div role="tabpanel" id="page-rules" aria-labelledby="tab-rules" hidden>
+    <h3>Every tile has its own brain</h3>
+    <p>Each tile is run by a small neural network. Once a day it looks at its six neighbours and gives one order: attack an enemy, send troops to a friend, or stay. It sees only what is next to it. There is no general.</p>
+    <h3>Seeds make the first brains</h3>
+    <p>Your seed creates eight random brains and settles them across the homeland. It also fixes how the brains are wired, how often copies change and how curious tiles are. Those traits last for the whole war.</p>
+    <h3>Fighting is the training</h3>
+    <p>When a tile is captured, the brain that led the attack is copied into it, with a few small random changes. Now and then a tile also copies a neighbouring friend that has been more useful, by winning land, holding ground or supplying someone who did. Useful changes spread and bad ones die out. Nothing else teaches them.</p>
+    <h3>Supply runs from the capital</h3>
+    <p>Food travels from the capital through friendly land, slowly over hills and forest. Far from home a tile feeds fewer troops and defends worse. Land that is cut off starves. If a capital falls, the government flees to its safest city. A side with no city left has lost.</p>
+    <h3>Attack and defence</h3>
+    <p>All orders happen at the same moment. Hills, cities and forest help the defender, and attacking from several sides helps the attacker. Each battle also has up to 10% luck either way.</p>
+    <h3>Two ages of war</h3>
+    <p>Old walls protect both homelands at first and crumble away by year 120. From year 100 roads improve, so armies can fight further from home. After 500 years, the side with more land wins.</p>
+    <h3>The map is fair</h3>
+    <p>Turn the map by half a turn and it lands on itself. Swapping the two seeds gives exactly the same war, seen from the other end. The same seeds and map number always give the same war.</p>
+    <h3>How the tests work</h3>
+    <p>In year 50 and then every 100 years, 32 brains from each side are frozen and sent to 20 small maps they have never seen. There they fight their own year 0 ancestors, and themselves from the last test. Today’s brains almost always beat the ancestors. They do not always beat the last test, because evolution can also lose skills.</p>
+  </div>
+
+  <div role="tabpanel" id="page-code" aria-labelledby="tab-code" hidden>
+    <p>These are the files running right now, not a copy made for show. The tactics are not in here, because evolution finds them. <a href="https://github.com/SaridakisStamatisChristos/TwoSeeds">See the project on GitHub</a>.</p>
+    <label for="file">File <select id="file">
+      <option value="engine/brain.js">brain.js: the neural network</option>
+      <option value="engine/war.js">war.js: fighting and evolving</option>
+      <option value="engine/map.js">map.js: the battlefield</option>
+      <option value="engine/arena.js">arena.js: the learning tests</option>
+      <option value="engine/chronicle.js">chronicle.js: the war log</option>
+      <option value="engine/random.js">random.js: repeatable dice</option>
+      <option value="ui/renderer.js">renderer.js: drawing the map</option>
+    </select></label>
+    <pre tabindex="0"><code id="code"></code></pre>
+  </div>
+</dialog>
+<script type="module" src="src/ui/main.js"></script>
+</body>
+</html>
