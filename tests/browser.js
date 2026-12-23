@@ -11,7 +11,8 @@ const name = process.argv[2] ?? 'chromium';
 const server = await serve(0);
 const home = `http://localhost:${server.address().port}/`;
 const browser = await playwright[name].launch(name === 'chromium'
-  ? { executablePath: process.env.CHROME, args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--no-sandbox'] } : {});
+  ? { executablePath: process.env.CHROME, args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--no-sandbox'] }
+  : name === 'firefox' ? { firefoxUserPrefs: { 'webgl.force-enabled': true } } : {}); // test machines have no graphics card
 const problems = [];
 
 async function open(options, address = home) {
@@ -30,6 +31,9 @@ try {
     assert.equal(await page.inputValue('#seed-a'), 'Αθήνα');
     assert.equal(await page.inputValue('#map-number'), '7');
     await page.waitForFunction(() => /Year [1-9]/.test(document.querySelector('#when').textContent), null, { timeout: 60000 });
+  });
+  await check('the map is drawn', async () => {
+    assert.ok(await page.isHidden('#map-message'), `${await page.textContent('#map-message')} ${problems.join(' ')}`);
   });
   await check('this browser computes exactly the same war', async () => {
     const got = await page.evaluate(async ({ seeds, days }) => {
