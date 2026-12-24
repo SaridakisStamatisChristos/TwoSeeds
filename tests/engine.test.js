@@ -178,6 +178,29 @@ test('a leader gets moves, each move works, and the link replays the whole war',
   assert.notEqual(war.fingerprint(), run({ seeds: setup.seeds }, war.day).fingerprint());
 });
 
+test('long wars match short ones until year 300, and the length travels in the link', () => {
+  const seeds = ['north', 'south'];
+  const long = new War({ seeds, years: 0 }), short = new War({ seeds });
+  const log = new Chronicle(long);
+  while (short.step()) { long.step(); log.watch(); }
+  assert.equal(short.day, 3000);
+  assert.equal(short.fingerprint(), long.fingerprint());
+  assert.equal(long.winner, null);
+  while (long.year < 310) { long.step(); log.watch(); }
+  assert.ok(log.entries.some((e) => /Three centuries/.test(e.text)));
+  // Ending it by hand is part of the war, so the link ends it on the same day.
+  long.endSoon(); long.step(); log.watch();
+  assert.equal(long.reason, 'ended');
+  assert.match(log.entries.at(-1).text, /called off/);
+  const link = unpackWar(packWar({ seeds, mapNumber: 1, years: 0, endDay: long.day }));
+  assert.deepEqual([link.years, link.endDay], [0, long.day]);
+  const again = new War(link);
+  while (again.step());
+  assert.equal(again.fingerprint(), long.fingerprint());
+  assert.equal(unpackWar('s=a&s=b&years=1000').years, 1000);
+  assert.equal(unpackWar('s=a&s=b&years=77&end=5').years, 300);
+});
+
 test('a champion survives a trip through a link and beats a fresh seed', () => {
   const war = run({ seeds: ['sun', 'moon'] }, 900);
   const champion = { name: 'Helios', seed: 'sun', genes: roundGenes(war.champion(0)) };

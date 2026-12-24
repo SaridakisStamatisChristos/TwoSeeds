@@ -73,7 +73,7 @@ function day() {
     const side = war.winner === 'draw' ? war.land.indexOf(Math.max(...war.land)) : war.winner;
     send('over', {
       winner: war.winner, reason: war.reason, year: war.year, land: war.land, tiles: war.map.tiles.length,
-      moves: war.moveLog, champion: { side, genes: roundGenes(war.champion(side)) },
+      moves: war.moveLog, endDay: war.reason === 'ended' ? war.day : 0, champion: { side, genes: roundGenes(war.champion(side)) },
     });
   }
 }
@@ -125,6 +125,7 @@ onmessage = ({ data }) => {
   if (data.type === 'pace') { pace = data.daysPerSecond; owed = 0; last = performance.now(); }
   if (data.type === 'inspect' && data.round === round) inspect(data.tile);
   if (data.type === 'move' && data.round === round) move(data);
+  if (data.type === 'end' && data.round === round && war.winner === null) { war.endSoon(); day(); sendFrame(); }
   if (data.type === 'tested' && data.round === round) {
     send('log', { entries: [chronicle.addTest(data.result)] });
     told = chronicle.entries.length;

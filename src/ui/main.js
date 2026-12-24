@@ -1,7 +1,7 @@
 /** The page: connects the war (in a worker) to the map, the timeline, the log and the brain viewer. */
 import { MapView } from './renderer.js';
 import { decide, describe, drawNetwork, wayName } from './brainview.js';
-import { Film, drawLand } from './film.js';
+import { Film, drawLand, pictureAt } from './film.js';
 import { Sound } from './sound.js';
 import { logAsText } from '../engine/chronicle.js';
 import { TERRAIN_NAMES } from '../engine/map.js';
@@ -17,12 +17,13 @@ const calm = matchMedia('(prefers-reduced-motion: reduce)');
 const framed = window.self !== window.top;
 const SPEEDS = { slow: 10, normal: 40, fast: Infinity }; // days per second
 const REPLAY_YEARS_PER_SECOND = 5;
+const PICTURES = 1000; // a longer war keeps every second year, then every fourth, to save memory
 const WORDS = ['Athens', 'Sparta', 'Fire', 'Ice', 'Rome', 'Carthage', 'Tea', 'Coffee', 'Sun', 'Moon', 'Wolf', 'Bear', 'Chaos', 'Order',
   'Troy', 'Mycenae', 'North', 'South', 'Alpha', 'Omega', 'Salt', 'Honey', 'Owl', 'Raven', 'Iron', 'Silk', 'Thunder', 'Whisper'];
 
 /** What to fight: names, map, champions, and who leads. */
 const state = {
-  setup: { seeds: ['Troy', 'Mycenae'], mapNumber: 1, champions: [], lead: -1, moves: [], daily: null },
+  setup: { seeds: ['Troy', 'Mycenae'], mapNumber: 1, champions: [], lead: -1, moves: [], daily: null, years: WAR_YEARS, endDay: 0 },
   round: 0, playing: true, speed: 'normal', over: null, detail: 'story', map: null,
   film: [], rows: [], entries: [],       // one picture and one row of numbers per year
   live: null, liveYear: 0, winter: false,
@@ -50,8 +51,8 @@ let champions = store.get('champions', []).flatMap((c) => {
 const warName = ({ seeds, mapNumber }) => `${seeds.join(' against ')}, map ${mapNumber}`;
 
 function startWar(setup) {
-  state.setup = { champions: [], lead: -1, moves: [], daily: null, ...setup };
-  const { seeds, mapNumber, lead, moves } = state.setup;
+  state.setup = { champions: [], lead: -1, moves: [], daily: null, years: WAR_YEARS, endDay: 0, ...setup };
+  const { seeds, mapNumber, lead, moves, years, endDay } = state.setup;
   Object.assign(state, {
     round: state.round + 1, playing: true, over: null, map: null, film: [], rows: [], entries: [], live: null, liveYear: 0,
     winter: false, past: null, brain: null, bank: null, move: null, moveLog: [...moves],
@@ -62,6 +63,8 @@ function startWar(setup) {
   $('entries').replaceChildren();
   $('rows').replaceChildren();
   $('result').hidden = true;
+  $('end-war').hidden = years > 0 || endDay > 0;
+  $('end-war').textContent = 'End war';
   $('leader').hidden = lead < 0 || moves.length > 0;
   $('rivals').replaceChildren(...seeds.flatMap((name, side) => {
     const label = make('span', `name side${side}`, name);
@@ -69,14 +72,14 @@ function startWar(setup) {
   }));
   if (view) { view.selected = -1; view.spot = null; }
   if (!framed) history.replaceState(null, '', `#${packWar(state.setup)}`);
-  store.set('last', packWar({ ...state.setup, lead: -1, moves: [] }));
+  store.set('last', packWar({ ...state.setup, lead: -1, moves: [], endDay: 0 }));
   // A fresh worker drops any unfinished tests of the last war.
   tester?.terminate();
   tester = new Worker(new URL('../tester.js', import.meta.url), { type: 'module' });
   tester.onmessage = ({ data }) => war.postMessage({ type: 'tested', ...data });
   // When you lead, simple advisers lead everybody else.
   const leaders = seeds.map((_, side) => (lead < 0 ? null : side === lead ? 'player' : 'adviser'));
-  war.postMessage({ type: 'start', round: state.round, setup: { seeds, mapNumber, champions: state.setup.champions, leaders, moves } });
+  war.postMessage({ type: 'start', round: state.round, setup: { seeds, mapNumber, champions: state.setup.champions, leaders, moves, years, endDay } });
   showLeader();
   setPace();
 }
@@ -112,6 +115,7 @@ function listen({ data }) {
       if (state.rows.at(-1)?.year === data.row.year) { state.rows.pop(); state.film.pop(); $('rows').firstChild?.remove(); }
       state.rows.push(data.row);
       state.film.push({ bytes: data.bytes, capitals: data.capitals, winter: data.winter });
+      thinFilm();
       if (view && !state.past) view.capitals = data.capitals;
       $('scrub').max = state.rows.length - 1;
       if (!state.past) $('scrub').value = state.rows.length - 1;
@@ -145,6 +149,8 @@ function listen({ data }) {
 
 function finish(over) {
   state.over = over;
+  state.setup.endDay = over.endDay;
+  $('end-war').hidden = true;
   state.moveLog = over.moves.filter((m) => m.side === state.setup.lead);
   const { seeds, lead, daily } = state.setup;
   const name = over.winner === 'draw' ? null : seeds[over.winner];
@@ -182,6 +188,15 @@ function showLeader(message = '') {
   if (lead < 0 || moves.length || !state.bank) return;
   const bank = { ...state.bank, moves: state.bank.alive ? state.bank.moves : 0 };
   if (!bank.moves) state.move = null;
+  $('end-war').onclick = () => {
+    if ($('end-war').textContent === 'End war') { // ask once, because it cannot be undone
+      $('end-war').textContent = 'End it now?';
+      setTimeout(() => { $('end-war').textContent = 'End war'; }, 4000);
+      return;
+    }
+    if (state.past) goLive();
+    war.postMessage({ type: 'end', round: state.round });
+  };
   for (const b of all('[data-move]')) {
     b.setAttribute('aria-pressed', b.dataset.move === state.move);
     b.disabled = !bank.moves;
@@ -190,7 +205,7 @@ function showLeader(message = '') {
   const count = `${bank.moves} ${bank.moves === 1 ? 'move' : 'moves'}`;
   $('leader-text').textContent = !bank.alive ? `${seeds[lead]} is out of the war.`
     : message || (state.move ? `${MOVES[state.move].about} Now tap a tile of ${seeds[lead]}.`
-      : bank.moves ? `You lead ${seeds[lead]}. ${count} ready.` : `You lead ${seeds[lead]}. ${bank.next < WAR_YEARS ? `Your next move comes in year ${bank.next}.` : 'You have made your last move.'}`);
+      : bank.moves ? `You lead ${seeds[lead]}. ${count} ready.` : `You lead ${seeds[lead]}. ${bank.next < (state.setup.years || Infinity) ? `Your next move comes in year ${bank.next}.` : 'You have made your last move.'}`);
 }
 
 function useMove(tile) {
@@ -218,7 +233,7 @@ function showScore() {
     share.setAttribute('role', 'img');
     return share;
   }));
-  $('when').textContent = state.past ? `Looking back at year ${yearShown()}` : `Year ${yearShown()} of ${WAR_YEARS}`;
+  $('when').textContent = state.past ? `Looking back at year ${yearShown()}` : `Year ${yearShown()}${state.setup.years ? ` of ${state.setup.years}` : ''}`;
   $('scrub').setAttribute('aria-valuetext', `Year ${yearShown()}`);
 }
 
@@ -238,6 +253,17 @@ function drawChart() {
   pen.fillRect(Math.max(0, Math.min(width - 4, cursor - 2)), 0, 4, height);
 }
 
+/** Keep about a thousand pictures, however long the war lasts. */
+function thinFilm() {
+  const last = state.film.length - 1;
+  let step = 1;
+  while (last / step > PICTURES) step *= 2;
+  if (step === 1) return;
+  if (last / (step / 2) <= PICTURES + 2) { // the step has just doubled: thin everything once
+    for (let i = 0; i < last; i++) if (i % step) state.film[i] = null;
+  } else if (last && (last - 1) % step) state.film[last - 1] = null;
+}
+
 function goTo(year, until = year) {
   const last = state.rows.length - 1;
   state.past = { year: Math.max(0, Math.min(last, year)), until: Math.min(last, until) };
@@ -246,7 +272,7 @@ function goTo(year, until = year) {
 }
 
 function showPast() {
-  const year = Math.floor(state.past.year), shot = state.film[year];
+  const year = Math.floor(state.past.year), shot = pictureAt(state.film, year);
   if (!shot || state.past.shown === year) return;
   state.past.shown = year;
   if (view) { view.capitals = shot.capitals; view.show(shot.bytes, shot.winter); view.selected = -1; }
@@ -317,6 +343,7 @@ function addRow(row) {
   cell(...row.copies.map((c) => c.toFixed(1)));
   cell(row.battles);
   $('rows').prepend(line);
+  if ($('rows').children.length > 1000) $('rows').lastChild.remove(); // the saved log still has every year
 }
 
 function note(text) {
@@ -450,11 +477,11 @@ function connectControls() {
   $('new-war').onclick = $('rivals').onclick = () => openSetup('war');
   $('next-map').onclick = () => {
     if (state.setup.daily) return openSetup('daily');
-    startWar({ ...state.setup, mapNumber: cleanMap(state.setup.mapNumber + 1), moves: [] });
+    startWar({ ...state.setup, mapNumber: cleanMap(state.setup.mapNumber + 1), moves: [], endDay: 0 });
   };
   $('play').onclick = () => {
     if (state.past) return goLive();
-    if (state.over) return goTo(0, state.rows.length - 1);
+    if (state.over) { goTo(0, state.rows.length - 1); state.past.whole = true; return; }
     state.playing = !state.playing;
     setPace();
   };
@@ -586,6 +613,7 @@ function openSetup(page) {
       return { name, champion: saved ? champions.findIndex((c) => c.genes.every((g, i) => g === saved.genes[i])) : -1 };
     });
     $('map-number').value = state.setup.daily ? 1 : state.setup.mapNumber;
+    $('page-war').elements.years.value = state.setup.years;
     $('setup').showModal();
     setPace();
   }
@@ -698,9 +726,10 @@ function connectSetup() {
     const empty = seeds.findIndex((s) => !s);
     if (empty >= 0) return $(`seed-${empty}`).focus();
     const picked = rows.map((r) => (r.champion >= 0 ? { seed: champions[r.champion].seed, genes: champions[r.champion].genes } : null));
-    const lead = new FormData($('page-war')).get('part') === 'lead' ? 0 : -1;
+    const choices = new FormData($('page-war'));
+    const lead = choices.get('part') === 'lead' ? 0 : -1;
     $('setup').close();
-    startWar({ seeds, mapNumber: cleanMap($('map-number').value), champions: picked, lead });
+    startWar({ seeds, mapNumber: cleanMap($('map-number').value), champions: picked, lead, years: Number(choices.get('years')) });
   };
   $('page-daily').onsubmit = (e) => {
     e.preventDefault();
@@ -789,7 +818,7 @@ function loop(time) {
   const passed = Math.min(0.1, (time - lastTime) / 1000);
   lastTime = time;
   if (state.past && state.past.year < state.past.until) {
-    const pace = state.past.until - state.past.year > 40 ? 25 : REPLAY_YEARS_PER_SECOND;
+    const pace = state.past.until > 40 && state.past.whole ? Math.max(25, state.past.until / 25) : REPLAY_YEARS_PER_SECOND;
     state.past.year = Math.min(state.past.until, state.past.year + passed * pace);
     showPast();
   }

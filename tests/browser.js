@@ -27,13 +27,14 @@ const check = async (label, work) => { await work(); console.log(`ok  ${label}`)
 
 const text = (page, id) => page.textContent(id);
 const waitYear = (page, least) => page.waitForFunction((n) => Number(document.querySelector('#when').textContent.match(/\d+/)?.[0]) >= n, least, { timeout: 120000 });
-const newWar = async (page, seeds, { lead = false, map = 1 } = {}) => {
+const newWar = async (page, seeds, { lead = false, map = 1, years = 300 } = {}) => {
   await page.click('#new-war');
   await page.click('#tab-war');
   while (await page.locator('.side-row').count() > seeds.length) await page.locator('.side-row button').last().click();
   while (await page.locator('.side-row').count() < seeds.length) await page.click('#add-side');
   for (const [i, seed] of seeds.entries()) await page.fill(`#seed-${i}`, seed);
   await page.check(`input[value=${lead ? 'lead' : 'watch'}]`);
+  await page.check(`input[name=years][value='${years}']`);
   await page.fill('#map-number', String(map));
   await page.click('#page-war .main');
 };
@@ -109,6 +110,17 @@ try {
     const scale = Math.min(box.width / point[2], box.height / point[3]);
     await page.mouse.click(box.x + box.width / 2 + point[0] * scale, box.y + box.height / 2 + point[1] * scale);
     await page.waitForFunction(() => document.querySelector('#entries').textContent.includes('The leader of Troy builds a fort'), null, { timeout: 20000 });
+  });
+  await check('a war without a limit can be ended by hand, and its link remembers', async () => {
+    await newWar(page, ['iron', 'silk'], { years: 0 });
+    await waitYear(page, 3);
+    assert.doesNotMatch(await text(page, '#when'), / of /);
+    await page.click('#end-war');
+    assert.ok(await page.isHidden('#result'));
+    await page.click('#end-war');
+    await page.waitForSelector('#result:not([hidden])');
+    assert.match(page.url(), /years=0&end=\d+/);
+    assert.match(await text(page, '#entries'), /called off/);
   });
   await check('a four-sided war can be fought to the end', async () => {
     await newWar(page, ['1', '2', '3', '4']);

@@ -87,7 +87,7 @@ export class Film {
 
   map(year) {
     const { view, war, pen } = this;
-    const shot = war.film[Math.max(0, Math.min(war.film.length - 1, year))];
+    const shot = pictureAt(war.film, year);
     if (this.shown !== year) {
       this.shown = year;
       view.capitals = shot.capitals;
@@ -197,6 +197,13 @@ export class Film {
   }
 }
 
+/** The picture for a year. Very long wars keep only some years, so use the nearest one before. */
+export function pictureAt(film, year) {
+  let i = Math.max(0, Math.min(film.length - 1, year));
+  while (!film[i]) i--;
+  return film[i];
+}
+
 /** Everybody's share of the land, year by year, stacked; wild land stays paper. */
 export function drawLand(pen, rows, x, y, width, height, until = rows.length - 1) {
   const last = Math.max(1, rows.length - 1), end = Math.min(until, rows.length - 1);
@@ -215,13 +222,18 @@ export function drawLand(pen, rows, x, y, width, height, until = rows.length - 1
     }
     return parts;
   };
-  const all = rows.slice(0, end + 1).map(edges);
+  // No need for more points than there are pixels.
+  const step = Math.max(1, Math.floor(rows.length / width));
+  const picks = [];
+  for (let i = 0; i < end; i += step) picks.push(i);
+  picks.push(end);
+  const all = picks.map((i) => edges(rows[i]));
   for (let s = 0; s < sides; s++) {
     pen.fillStyle = rgb(COLOURS.sides[s]);
     pen.beginPath();
-    all.forEach((e, i) => pen.lineTo(at(i), y + e[s][0] * height));
+    all.forEach((e, i) => pen.lineTo(at(picks[i]), y + e[s][0] * height));
     if (end === 0) pen.lineTo(x + 2, y + all[0][s][0] * height);
-    for (let i = all.length - 1; i >= 0; i--) pen.lineTo(at(i), y + all[i][s][1] * height);
+    for (let i = all.length - 1; i >= 0; i--) pen.lineTo(at(picks[i]), y + all[i][s][1] * height);
     pen.fill();
   }
 }

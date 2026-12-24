@@ -20,7 +20,9 @@ import { makeMove, advise, FIRST_MOVE, MOVE_GAP, MOVE_BANK } from './moves.js';
 import { Camp } from './camp.js';
 
 export const DAYS_PER_YEAR = 10;
-export const WAR_YEARS = 300;
+/** How long a war can last, in years. 0 means until one side wins. */
+export const LENGTHS = [300, 1000, 0];
+export const WAR_YEARS = LENGTHS[0];
 
 const FOUNDERS = 8;             // random brains each seed starts with
 const FAMILY_GAP = 0.6;         // this different from its founder = a new family
@@ -38,6 +40,9 @@ const ROADS_PACE = 0.025;       // ...and reach this much further every year
 const GUNS_FROM = 110;          // siege guns arrive in this year...
 const GUNS_GROW = 90;           // ...and take this many years to spread...
 const GUNS = 0.55;              // ...until every defence is this much weaker
+export const RUIN_FROM = 300;        // in long wars, defences crumble further from this year...
+const RUIN_GROW = 300;          // ...for this many years...
+const RUIN = 0.5;               // ...until they are this much weaker again
 const SUPPLY_REACH = 160;       // travel cost supplies survive on a full-size map
 const GUARD_STARVED = 0.5;      // defence with no supply...
 const GUARD_SUPPLIED = 1.0;     // ...and how much full supply adds
@@ -90,16 +95,20 @@ export class War {
    * @param {({seed: string, genes: Float32Array}|null)[]} [setup.champions] start a side from a saved brain
    * @param {('player'|'adviser'|null)[]} [setup.leaders] who makes moves for each side
    * @param {{day: number, side: number, kind: string, tile: number}[]} [setup.moves] a player's moves to replay
+   * @param {number} [setup.years] one of LENGTHS
+   * @param {number} [setup.endDay] the day somebody ended an unlimited war by hand
    * @param {boolean} [setup.evolve] false in tests and practice, where brains stay frozen
    * @param {Float32Array[][]} [setup.brains] with `traits`: start from these brains instead
    */
-  constructor({ seeds, mapNumber = 1, size, champions = [], leaders = [], moves = [], evolve = true, camps = true, events = true, brains = null, traits = null }) {
+  constructor({ seeds, mapNumber = 1, size, champions = [], leaders = [], moves = [], years = WAR_YEARS, endDay = 0, evolve = true, camps = true, events = true, brains = null, traits = null }) {
     const sides = seeds.length;
     this.seeds = seeds;
     this.sides = sides;
     this.mapNumber = mapNumber;
     this.champions = champions;
     this.leaders = seeds.map((_, side) => leaders[side] ?? null);
+    this.years = years;
+    this.endDay = endDay || (years ? years * DAYS_PER_YEAR : Infinity);
     this.evolve = evolve;
     this.events = evolve && events;
     this.daysPerYear = DAYS_PER_YEAR;
@@ -114,7 +123,7 @@ export class War {
     this.troops = new Int32Array(n);
     this.genes = new Float32Array(n * GENES);
     this.role = new Uint8Array(n);
-    this.family = new Uint16Array(n);
+    this.family = new Uint32Array(n);
     this.copies = new Uint16Array(n);      // copies since the founding brain
     this.merit = new Float64Array(n);      // recent usefulness, used by evolveBrains()
     this.signal = new Float32Array(n);
@@ -408,7 +417,9 @@ export class War {
     fought.fill(0);
     this.captures.length = 0;
     const walls = 1 + WALLS * Math.max(0, 1 - this.day / DAYS_PER_YEAR / WALLS_GONE);
-    const guns = 1 - GUNS * Math.min(1, Math.max(0, (this.day / DAYS_PER_YEAR - GUNS_FROM) / GUNS_GROW));
+    let guns = 1 - GUNS * Math.min(1, Math.max(0, (this.day / DAYS_PER_YEAR - GUNS_FROM) / GUNS_GROW));
+    // Long wars only: past year 300 defences keep crumbling, so a deadlock cannot last forever.
+    guns *= 1 - RUIN * Math.min(1, Math.max(0, (this.day / DAYS_PER_YEAR - RUIN_FROM) / RUIN_GROW));
     for (const t of tiles) {
       if (order[t] < 0) continue;
       const target = near[t * 6 + order[t]];
@@ -555,7 +566,7 @@ export class War {
   /** The family a brain belongs to: its parent's, or a new one if it has drifted too far from the founder. */
   familyOf(genes, at, side, line) {
     const drifted = brainDistance(genes, at, this.families[line].genes, 0, this.traits[side].links) > FAMILY_GAP;
-    return drifted && this.families.length < 65535 ? this.foundFamily(side, genes.subarray(at, at + GENES), line) : line;
+    return drifted ? this.foundFamily(side, genes.subarray(at, at + GENES), line) : line;
   }
 
   /** Camp winners teach these tiles directly. */
@@ -623,6 +634,16 @@ export class War {
     for (const t of this.map.tiles) if (this.owner[t] >= 0) this.land[this.owner[t]]++;
   }
 
+  /** End a war after one more day. Whoever then holds the most land wins. */
+  endSoon() { this.endDay = Math.min(this.endDay, this.day + 1); }
+
+  /** Very long wars found many thousands of families. Forget the genes of those that died out. */
+  forgetDeadFamilies() {
+    const living = new Set();
+    for (const t of this.map.tiles) if (this.owner[t] >= 0) living.add(this.family[t]);
+    for (const family of this.families) if (family && family.parent && !living.has(family.id)) family.genes = null;
+  }
+
   step() {
     if (this.winner !== null) return false;
     this.newMoves = this.newMoves.filter((m) => m.day === this.day); // moves made since yesterday
@@ -638,10 +659,11 @@ export class War {
     this.grow();
     this.countLand();
     this.day++;
-    if (this.winner === null && this.day >= WAR_YEARS * DAYS_PER_YEAR) {
+    if (this.evolve && this.day % (100 * DAYS_PER_YEAR) === 0) this.forgetDeadFamilies();
+    if (this.winner === null && this.day >= this.endDay) {
       const most = Math.max(...this.land);
       this.winner = this.land.filter((l) => l === most).length > 1 ? 'draw' : this.land.indexOf(most);
-      this.reason = 'time';
+      this.reason = this.years ? 'time' : 'ended';
     }
     return true;
   }

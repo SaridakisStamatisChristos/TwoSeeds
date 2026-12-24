@@ -57,6 +57,7 @@
           <button type="button" id="zoom-out" aria-label="Zoom out">−</button>
           <button type="button" id="zoom-in" aria-label="Zoom in">+</button>
         </div>
+        <button type="button" id="end-war" hidden>End war</button>
         <button type="button" id="look">Look inside</button>
       </div>
     </div>
@@ -112,6 +113,12 @@
       <legend>Your part</legend>
       <label class="option"><input type="radio" name="part" value="watch" checked> <span><b>Watch</b> and let evolution decide</span></label>
       <label class="option"><input type="radio" name="part" value="lead"> <span><b>Lead <span id="lead-name"></span></b> with a move every 20 years. Simple advisers lead your rivals</span></label>
+    </fieldset>
+    <fieldset>
+      <legend>War length</legend>
+      <label class="option"><input type="radio" name="years" value="300" checked> <span><b>300 years</b>, a minute or two</span></label>
+      <label class="option"><input type="radio" name="years" value="1000"> <span><b>1,000 years</b>, for slow evolution</span></label>
+      <label class="option"><input type="radio" name="years" value="0"> <span><b>Until one side wins</b>, however long it takes</span></label>
     </fieldset>
     <label class="field-row">Map number <input id="map-number" type="number" min="1" max="99999" inputmode="numeric" required></label>
     <div class="row end">
@@ -200,11 +207,12 @@
     <p>A leader never commands soldiers. In year 5 and then every 20 years you get one move, and you can save up to three. A <b>fort</b> doubles the defence around it. A <b>road</b> carries supplies further. <b>Supplies</b> drop a small army and feed it, even when it is surrounded. A <b>blessing</b> copies one brain to its neighbours and makes the area fight twice as hard for ten years.</p>
     <p>When you lead, your rivals are led by simple advisers. Unlike the brains, those few rules are written by hand.</p>
     <h3>Three ages of war</h3>
-    <p>Old walls protect each homeland at first and crumble away by year 90. From year 60 roads improve, so armies can fight further from home. From year 110 siege guns make every defence weaker. After 300 years, the side with the most land wins.</p>
+    <p>Old walls protect each homeland at first and crumble away by year 90. From year 60 roads improve, so armies can fight further from home. From year 110 siege guns make every defence weaker. A normal war stops after 300 years, and the side with the most land wins.</p>
+    <p>You can also choose 1,000 years, or fight until one side wins. In those wars every defence keeps crumbling after year 300, so no deadlock lasts forever.</p>
     <h3>The map is fair</h3>
     <p>The map looks exactly the same from every homeland. The same seeds, map number and moves always give the same war, so a link is enough to replay it.</p>
     <h3>How the tests work</h3>
-    <p>In years 50, 100 and 200, 32 brains from each side are frozen and sent to 20 small maps they have never seen. There they fight their own year 0 ancestors, and themselves from the last test. The log reports the result either way.</p>
+    <p>In year 50 and then every 100 years, 32 brains from each side are frozen and sent to 20 small maps they have never seen. There they fight their own year 0 ancestors, and themselves from the last test. The log reports the result either way.</p>
   </div>
 
   <div role="tabpanel" id="page-code" aria-labelledby="tab-code" hidden>

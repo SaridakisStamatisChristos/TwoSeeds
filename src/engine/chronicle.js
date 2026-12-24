@@ -5,7 +5,7 @@
  * and never guesses why, because nobody, including this code, knows what a
  * brain was "thinking".
  */
-import { DAYS_PER_YEAR, ATTACK, HELP } from './war.js';
+import { DAYS_PER_YEAR, RUIN_FROM, ATTACK, HELP } from './war.js';
 import { ROLES } from './brain.js';
 import { MOVES } from './moves.js';
 
@@ -103,6 +103,7 @@ export class Chronicle {
         bless: `The leader of ${name} blesses a brain near ${near}, and its neighbours learn from it.`,
       }[kind] ?? `The leader of ${name} uses ${MOVES[kind].name}.`);
     }
+    if (war.day === RUIN_FROM * DAYS_PER_YEAR && war.winner === null) this.tell('event', -1, -1, 'Three centuries of war. Forts, hills and walls everywhere begin to crumble, and from now on attackers have the advantage.');
     const event = war.happened;
     if (event) {
       this.tell('event', event.side, event.tile, {
@@ -324,7 +325,7 @@ export class Chronicle {
     const total = war.map.tiles.length;
     if (war.winner === 'draw') this.tell('end', -1, -1, `The war ends in a draw after ${war.year} years.`);
     else if (war.reason === 'conquest') this.tell('end', war.winner, war.capitals[war.winner], `${this.name(war.winner)} wins the war in year ${war.year}.`);
-    else this.tell('end', war.winner, war.capitals[war.winner], `Time is up. ${this.name(war.winner)} wins with ${percent(war.land[war.winner] / total)} of the land.`);
+    else this.tell('end', war.winner, war.capitals[war.winner], `${war.reason === 'ended' ? 'The war was called off.' : 'Time is up.'} ${this.name(war.winner)} wins with ${percent(war.land[war.winner] / total)} of the land.`);
   }
 }
 

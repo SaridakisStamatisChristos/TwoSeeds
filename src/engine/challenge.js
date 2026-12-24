@@ -4,6 +4,7 @@
  * gives exactly the same war, so nothing is stored on a server.
  */
 import { GENES } from './brain.js';
+import { LENGTHS } from './war.js';
 
 const KINDS = { f: 'fort', r: 'road', s: 'supplies', b: 'bless' };
 const STEPS = 2048; // genes are rounded to this many steps, so a shared champion is identical everywhere
@@ -29,11 +30,13 @@ export function unpackGenes(text) {
   } catch { return null; }
 }
 
-/** @param {{seeds: string[], mapNumber: number, champions?: object[], lead?: number, moves?: object[]}} war */
-export function packWar({ seeds, mapNumber, champions = [], lead = -1, moves = [] }) {
+/** @param {{seeds: string[], mapNumber: number, champions?: object[], lead?: number, moves?: object[], years?: number, endDay?: number}} war */
+export function packWar({ seeds, mapNumber, champions = [], lead = -1, moves = [], years = LENGTHS[0], endDay = 0 }) {
   const link = new URLSearchParams();
   seeds.forEach((name) => link.append('s', name));
   link.set('map', mapNumber);
+  if (years !== LENGTHS[0]) link.set('years', years);
+  if (!years && endDay) link.set('end', endDay);
   champions.forEach((champion, side) => {
     if (champion) { link.set(`c${side}`, packGenes(champion.genes)); link.set(`from${side}`, champion.seed); }
   });
@@ -57,11 +60,13 @@ export function unpackWar(text) {
     return genes && seed ? { seed, genes } : null;
   });
   const lead = /^[0-3]$/.test(link.get('lead') ?? '') && Number(link.get('lead')) < seeds.length ? Number(link.get('lead')) : -1;
-  const moves = lead < 0 ? [] : (link.get('moves') ?? '').split('-').slice(0, 40).flatMap((part) => {
+  const moves = lead < 0 ? [] : (link.get('moves') ?? '').split('-').slice(0, 2000).flatMap((part) => {
     const m = /^([frsb])([0-9a-z]{1,4})\.([0-9a-z]{1,4})$/.exec(part);
     return m ? [{ side: lead, kind: KINDS[m[1]], day: parseInt(m[2], 36), tile: parseInt(m[3], 36) }] : [];
   });
-  return { seeds, mapNumber: cleanMap(link.get('map')), champions, lead, moves };
+  const years = LENGTHS.find((length) => String(length) === link.get('years')) ?? LENGTHS[0];
+  const endDay = !years && /^[1-9]\d{0,6}$/.test(link.get('end') ?? '') ? Number(link.get('end')) : 0;
+  return { seeds, mapNumber: cleanMap(link.get('map')), champions, lead, moves, years, endDay };
 }
 
 export function packChampion({ name, seed, genes }) {
