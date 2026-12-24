@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <title>Two Seeds</title>
-<meta name="claude:search" content="A war game you watch. Type two seeds and each grows an army of small neural networks that fight over a hex map, evolving as they capture land. A plain-language war log reports what changed, and any tile's brain can be opened and inspected. Printed in blue and red ink on yellow. Also: neuroevolution simulation, AI battle, artificial life.">
-<meta name="description" content="Type two seeds. Each grows an army of real neural networks that fight, learn and evolve while you watch.">
+<meta name="claude:search" content="A war game of evolving neural networks. Two to four seeds each grow an army of small brains that race for land on a hex map, fight and evolve. Watch, or lead a side with forts, roads, supplies and blessings. Includes a war log, a brain viewer, champions to share, a daily war and a film of each war. Printed in bright inks on yellow. Also: neuroevolution simulation, AI battle, artificial life.">
+<meta name="description" content="Seeds grow armies of real neural networks that fight, learn and evolve. Watch, or lead one.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#ffc931">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23ffc931'/%3E%3Ccircle cx='11' cy='16' r='7' fill='%232347c5'/%3E%3Ccircle cx='21' cy='16' r='7' fill='%23d62839' style='mix-blend-mode:multiply'/%3E%3C/svg%3E">
@@ -13,19 +13,12 @@
 <body>
 <main>
   <section class="field" aria-label="The war">
-    <form id="setup">
+    <header class="top">
       <h1>Two Seeds</h1>
-      <div class="rivals">
-        <input id="seed-a" class="a" aria-label="First seed" maxlength="24" autocomplete="off" spellcheck="false" required>
-        <span>against</span>
-        <input id="seed-b" class="b" aria-label="Second seed" maxlength="24" autocomplete="off" spellcheck="false" required>
-      </div>
-      <div class="launch">
-        <label>Map <input id="map-number" type="number" min="1" max="99999" inputmode="numeric" required></label>
-        <button type="button" id="random">Surprise me</button>
-        <button type="submit" class="main">Start war</button>
-      </div>
-    </form>
+      <p id="rivals"></p>
+      <button type="button" id="sound" aria-pressed="false">Sound</button>
+      <button type="button" id="new-war" class="main">New war</button>
+    </header>
 
     <div class="map">
       <canvas id="map" aria-label="The map. Tap a tile to open its brain."></canvas>
@@ -33,8 +26,18 @@
       <p id="map-message" hidden></p>
     </div>
 
+    <div id="leader" hidden>
+      <p id="leader-text" role="status"></p>
+      <div class="moves" role="group" aria-label="Your moves">
+        <button type="button" data-move="fort" aria-pressed="false">Fort</button>
+        <button type="button" data-move="road" aria-pressed="false">Road</button>
+        <button type="button" data-move="supplies" aria-pressed="false">Supplies</button>
+        <button type="button" data-move="bless" aria-pressed="false">Bless</button>
+      </div>
+    </div>
+
     <div class="timeline">
-      <p class="score"><strong id="share-a" class="a"></strong><span id="when"></span><strong id="share-b" class="b"></strong></p>
+      <div class="score"><p id="shares"></p><p id="when"></p></div>
       <div class="chart">
         <canvas id="chart" aria-hidden="true"></canvas>
         <input id="scrub" type="range" min="0" max="0" value="0" step="1" aria-label="Year shown on the map">
@@ -69,7 +72,12 @@
     </header>
     <div id="result" hidden>
       <p id="result-text"></p>
-      <button type="button" id="next-map" class="main">Next map</button>
+      <p id="result-more"></p>
+      <div class="row">
+        <button type="button" id="watch-film" class="main">Watch the film</button>
+        <button type="button" id="keep-champion">Keep champion</button>
+        <button type="button" id="next-map">Next map</button>
+      </div>
     </div>
     <ol id="entries" aria-live="off"></ol>
     <div id="numbers" hidden><table>
@@ -85,6 +93,63 @@
   </section>
 </main>
 
+<dialog id="setup" aria-labelledby="setup-title">
+  <header>
+    <h2 id="setup-title">New war</h2>
+    <div class="choice" role="tablist" aria-label="New war">
+      <button type="button" role="tab" id="tab-war" aria-controls="page-war" aria-selected="true">War</button>
+      <button type="button" role="tab" id="tab-daily" aria-controls="page-daily" aria-selected="false">Daily war</button>
+      <button type="button" role="tab" id="tab-champions" aria-controls="page-champions" aria-selected="false">Champions</button>
+    </div>
+    <button type="button" data-close>Close</button>
+  </header>
+
+  <form role="tabpanel" id="page-war" aria-labelledby="tab-war">
+    <p>Each seed is any word or name. It decides what its first brains are like.</p>
+    <div id="sides"></div>
+    <button type="button" id="add-side">Add a seed</button>
+    <fieldset>
+      <legend>Your part</legend>
+      <label class="option"><input type="radio" name="part" value="watch" checked> <span><b>Watch</b> and let evolution decide</span></label>
+      <label class="option"><input type="radio" name="part" value="lead"> <span><b>Lead <span id="lead-name"></span></b> with a move every 20 years. Simple advisers lead your rivals</span></label>
+    </fieldset>
+    <label class="field-row">Map number <input id="map-number" type="number" min="1" max="99999" inputmode="numeric" required></label>
+    <div class="row end">
+      <button type="button" id="random">Surprise me</button>
+      <button type="submit" class="main">Start war</button>
+    </div>
+  </form>
+
+  <form role="tabpanel" id="page-daily" aria-labelledby="tab-daily" hidden>
+    <h3 id="daily-title"></h3>
+    <p>Everyone in the world gets this rival and this map today. Find the seed that beats it soonest. No moves, no champions: only the right word.</p>
+    <label class="field-row wide">Your seed <input id="daily-seed" maxlength="24" autocomplete="off" spellcheck="false" required></label>
+    <div class="row end"><button type="submit" class="main">Try this seed</button></div>
+    <div id="daily-tries"></div>
+  </form>
+
+  <div role="tabpanel" id="page-champions" aria-labelledby="tab-champions" hidden>
+    <p>A champion is a winning brain you kept. It starts a new war already trained, which is a head start and not a sure win. Send one to a friend and let yours fight theirs.</p>
+    <ul id="champion-list"></ul>
+    <form id="import">
+      <label class="field-row wide">A friend’s champion link <input id="import-text" autocomplete="off" spellcheck="false" required></label>
+      <div class="row end"><button type="submit">Add champion</button></div>
+    </form>
+  </div>
+  <p id="setup-note" role="status"></p>
+</dialog>
+
+<dialog id="film" aria-label="The war film">
+  <canvas id="screen"></canvas>
+  <p id="film-note" role="status"></p>
+  <div class="row">
+    <button type="button" id="film-again" class="main">Play again</button>
+    <button type="button" id="film-save">Save film</button>
+    <button type="button" id="picture-save">Save picture</button>
+    <button type="button" data-close>Close</button>
+  </div>
+</dialog>
+
 <dialog id="inside" aria-labelledby="inside-title">
   <header>
     <h2 id="inside-title">Look inside</h2>
@@ -93,7 +158,7 @@
       <button type="button" role="tab" id="tab-rules" aria-controls="page-rules" aria-selected="false">The rules</button>
       <button type="button" role="tab" id="tab-code" aria-controls="page-code" aria-selected="false">The code</button>
     </div>
-    <button type="button" id="close" aria-label="Close">Close</button>
+    <button type="button" data-close>Close</button>
   </header>
 
   <div role="tabpanel" id="page-brain" aria-labelledby="tab-brain">
@@ -116,23 +181,30 @@
     </div>
   </div>
 
-  <div role="tabpanel" id="page-rules" aria-labelledby="tab-rules" hidden>
+<div role="tabpanel" id="page-rules" aria-labelledby="tab-rules" hidden>
     <h3>Every tile has its own brain</h3>
-    <p>Each tile is run by a small neural network. Once a day it looks at its six neighbours and gives one order: attack an enemy, send troops to a friend, or stay. It sees only what is next to it. There is no general.</p>
-    <h3>Seeds make the first brains</h3>
-    <p>Your seed creates eight random brains and settles them across the homeland. It also fixes how the brains are wired, how often copies change and how curious tiles are. Those traits last for the whole war.</p>
+    <p>Each tile is run by a small neural network. Once a day it looks at its six neighbours and gives one order: attack, send troops to a friend, or stay. It sees only what is next to it. There is no general.</p>
+    <h3>The race for land</h3>
+    <p>Every side starts with a small homeland. Everything else is wild, held by weak local troops. The first years are a race to settle it.</p>
     <h3>Fighting is the training</h3>
-    <p>When a tile is captured, the brain that led the attack is copied into it, with a few small random changes. Now and then a tile also copies a neighbouring friend that has been more useful, by winning land, holding ground or supplying someone who did. Useful changes spread and bad ones die out. Nothing else teaches them.</p>
+    <p>When a tile is captured, the brain that led the attack is copied into it, with a few small random changes. Now and then a tile also copies a neighbouring friend that has been at least as useful. Good ideas spread and bad ones die out.</p>
+    <h3>Training camps keep old skills alive</h3>
+    <p>Every 25 years each side sends its best brains to a small practice field, where they fight past champions. The winner teaches a small part of the land. Without this, brains get good at beating today’s enemy and forget how to beat yesterday’s.</p>
+    <h3>Four kinds of unit</h3>
+    <p>Each brain also chooses what its tile is. <b>Line troops</b> (discs) are balanced. <b>Walls</b> (blocks) defend well and attack badly. <b>Raiders</b> (arrows) are the opposite. <b>Scouts</b> (rings) are best at taking wild land, and only they can see what waits behind the front.</p>
     <h3>Supply runs from the capital</h3>
-    <p>Food travels from the capital through friendly land, slowly over hills and forest. Far from home a tile feeds fewer troops and defends worse. Land that is cut off starves. If a capital falls, the government flees to its safest city. A side with no city left has lost.</p>
-    <h3>Attack and defence</h3>
-    <p>All orders happen at the same moment. Hills, cities and forest help the defender, and attacking from several sides helps the attacker. Each battle also has up to 10% luck either way.</p>
-    <h3>Two ages of war</h3>
-    <p>Old walls protect both homelands at first and crumble away by year 120. From year 100 roads improve, so armies can fight further from home. After 500 years, the side with more land wins.</p>
+    <p>Food travels from the capital through friendly land, slowly over hills and forest. Far from home a tile feeds fewer troops and defends worse. Land that is cut off starves. If a capital falls, the government flees to its safest city. A side with no city left is out.</p>
+    <h3>The world strikes back</h3>
+    <p>From year 20, something happens every 22 years. <b>Winter</b> stops recruiting and shortens supply lines. <b>Plague</b> spreads between neighbours, and fastest along marching troops. <b>Floods</b> drown the coast. A side that has grown much too large risks <b>rebellion</b> in its badly supplied land.</p>
+    <h3>What a leader can do</h3>
+    <p>A leader never commands soldiers. In year 5 and then every 20 years you get one move, and you can save up to three. A <b>fort</b> doubles the defence around it. A <b>road</b> carries supplies further. <b>Supplies</b> drop a small army and feed it, even when it is surrounded. A <b>blessing</b> copies one brain to its neighbours and makes the area fight twice as hard for ten years.</p>
+    <p>When you lead, your rivals are led by simple advisers. Unlike the brains, those few rules are written by hand.</p>
+    <h3>Three ages of war</h3>
+    <p>Old walls protect each homeland at first and crumble away by year 90. From year 60 roads improve, so armies can fight further from home. From year 110 siege guns make every defence weaker. After 300 years, the side with the most land wins.</p>
     <h3>The map is fair</h3>
-    <p>Turn the map by half a turn and it lands on itself. Swapping the two seeds gives exactly the same war, seen from the other end. The same seeds and map number always give the same war.</p>
+    <p>The map looks exactly the same from every homeland. The same seeds, map number and moves always give the same war, so a link is enough to replay it.</p>
     <h3>How the tests work</h3>
-    <p>In year 50 and then every 100 years, 32 brains from each side are frozen and sent to 20 small maps they have never seen. There they fight their own year 0 ancestors, and themselves from the last test. Today’s brains almost always beat the ancestors. They do not always beat the last test, because evolution can also lose skills.</p>
+    <p>In years 50, 100 and 200, 32 brains from each side are frozen and sent to 20 small maps they have never seen. There they fight their own year 0 ancestors, and themselves from the last test. The log reports the result either way.</p>
   </div>
 
   <div role="tabpanel" id="page-code" aria-labelledby="tab-code" hidden>
@@ -140,9 +212,13 @@
     <label for="file">File <select id="file">
       <option value="engine/brain.js">brain.js: the neural network</option>
       <option value="engine/war.js">war.js: fighting and evolving</option>
+      <option value="engine/camp.js">camp.js: training against past champions</option>
+      <option value="engine/events.js">events.js: winter, plague, flood, rebellion</option>
+      <option value="engine/moves.js">moves.js: what a leader can do</option>
       <option value="engine/map.js">map.js: the battlefield</option>
       <option value="engine/arena.js">arena.js: the learning tests</option>
       <option value="engine/chronicle.js">chronicle.js: the war log</option>
+      <option value="engine/challenge.js">challenge.js: links, champions, daily war</option>
       <option value="engine/random.js">random.js: repeatable dice</option>
       <option value="ui/renderer.js">renderer.js: drawing the map</option>
     </select></label>

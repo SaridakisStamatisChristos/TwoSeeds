@@ -25,15 +25,28 @@ async function open(options, address = home) {
 const year = (page) => page.locator('#when').textContent().then((t) => Number(t.match(/\d+/)?.[0]));
 const check = async (label, work) => { await work(); console.log(`ok  ${label}`); };
 
+const text = (page, id) => page.textContent(id);
+const waitYear = (page, least) => page.waitForFunction((n) => Number(document.querySelector('#when').textContent.match(/\d+/)?.[0]) >= n, least, { timeout: 120000 });
+const newWar = async (page, seeds, { lead = false, map = 1 } = {}) => {
+  await page.click('#new-war');
+  await page.click('#tab-war');
+  while (await page.locator('.side-row').count() > seeds.length) await page.locator('.side-row button').last().click();
+  while (await page.locator('.side-row').count() < seeds.length) await page.click('#add-side');
+  for (const [i, seed] of seeds.entries()) await page.fill(`#seed-${i}`, seed);
+  await page.check(`input[value=${lead ? 'lead' : 'watch'}]`);
+  await page.fill('#map-number', String(map));
+  await page.click('#page-war .main');
+};
+
 try {
-  const page = await open({ viewport: { width: 1280, height: 800 } }, `${home}#a=${encodeURIComponent('Αθήνα')}&b=Sparta&map=7`);
-  await check('a challenge link starts that war', async () => {
-    assert.equal(await page.inputValue('#seed-a'), 'Αθήνα');
-    assert.equal(await page.inputValue('#map-number'), '7');
-    await page.waitForFunction(() => /Year [1-9]/.test(document.querySelector('#when').textContent), null, { timeout: 60000 });
+  const page = await open({ viewport: { width: 1280, height: 800 }, acceptDownloads: true }, `${home}#a=${encodeURIComponent('Αθήνα')}&b=Sparta&map=7`);
+  await check('an old challenge link still starts its seeds and map', async () => {
+    assert.equal(await text(page, '#rivals'), 'Αθήνα against Sparta');
+    assert.match(page.url(), /map=7/);
+    await waitYear(page, 1);
   });
   await check('the map is drawn', async () => {
-    assert.ok(await page.isHidden('#map-message'), `${await page.textContent('#map-message')} ${problems.join(' ')}`);
+    assert.ok(await page.isHidden('#map-message'), `${await text(page, '#map-message')} ${problems.join(' ')}`);
   });
   await check('this browser computes exactly the same war', async () => {
     const got = await page.evaluate(async ({ seeds, days }) => {
@@ -54,15 +67,14 @@ try {
   await check('a log line replays its moment, then back to live', async () => {
     const live = await year(page);
     await page.locator('#entries button').last().click();
-    assert.match(await page.textContent('#when'), /Looking back at year 0/);
+    assert.match(await text(page, '#when'), /Looking back at year 0/);
     await page.click('#play');
     assert.equal(await year(page), live);
   });
   await check('a tile opens its brain, and the ancestor can be compared', async () => {
-    const box = await page.locator('#map').boundingBox();
-    await page.mouse.click(box.x + box.width * 0.42, box.y + box.height * 0.5);
+    await page.click('#look');
     await page.waitForSelector('#network line');
-    assert.match(await page.textContent('#brain-order'), /^It (stays|attacks|sends)/);
+    assert.match(await text(page, '#brain-order'), /^It (holds|fights) as/);
     const now = await page.innerHTML('#network');
     await page.click('[data-brain=change]');
     assert.notEqual(await page.innerHTML('#network'), now);
@@ -71,29 +83,90 @@ try {
     await page.click('#tab-rules');
     assert.ok(await page.isVisible('#page-rules'));
     await page.click('#tab-code');
-    await page.waitForFunction(() => document.querySelector('#code').textContent.includes('export function think'));
-    await page.click('#close');
+    for (const file of await page.locator('#file option').evaluateAll((o) => o.map((x) => x.value))) {
+      await page.selectOption('#file', file);
+      await page.waitForFunction(() => document.querySelector('#code').textContent.includes('export'));
+    }
+    await page.click('#inside [data-close]');
   });
   await check('names are shown as text, never as page code', async () => {
-    await page.fill('#seed-a', '<img src=x onerror=1>');
-    await page.click('#setup .main');
+    await newWar(page, ['<img src=x onerror=1>', 'Ice']);
     await page.waitForFunction(() => document.querySelector('#entries').textContent.includes('<img'));
-    assert.equal(await page.locator('#entries img').count(), 0);
+    assert.equal(await page.locator('#entries img, #rivals img').count(), 0);
   });
-  await check('a whole war can be fought to the end', async () => {
-    await page.fill('#seed-a', 'Rome'); await page.fill('#seed-b', 'Carthage'); await page.fill('#map-number', '1');
-    await page.click('#setup .main');
+  await check('leading a side: a move changes the map and is logged', async () => {
+    await newWar(page, ['Troy', 'Mycenae'], { lead: true });
+    await page.waitForFunction(() => /ready/.test(document.querySelector('#leader-text').textContent), null, { timeout: 60000 });
+    await page.click('[data-move=fort]');
+    const box = await page.locator('#map').boundingBox();
+    // Tap where Troy's capital is: the star drawn from the map's own data.
+    const point = await page.evaluate(async () => {
+      const { createMap, SIZES } = await import(new URL('src/engine/map.js', location.href.split('#')[0]).href);
+      const { homeNumbers } = await import(new URL('src/engine/war.js', location.href.split('#')[0]).href);
+      const map = createMap(...SIZES[2], homeNumbers(['Troy', 'Mycenae']), 1), t = map.capitals[0], row = Math.floor(t / map.width);
+      return [t % map.width + 0.5 + 0.5 * (row & 1) - map.width / 2 - 0.25, (row + 0.6) * 0.8660254 - map.height * 0.433 - 0.1, map.width + 0.9, map.height * 0.866 + 0.5];
+    });
+    const scale = Math.min(box.width / point[2], box.height / point[3]);
+    await page.mouse.click(box.x + box.width / 2 + point[0] * scale, box.y + box.height / 2 + point[1] * scale);
+    await page.waitForFunction(() => document.querySelector('#entries').textContent.includes('The leader of Troy builds a fort'), null, { timeout: 20000 });
+  });
+  await check('a four-sided war can be fought to the end', async () => {
+    await newWar(page, ['1', '2', '3', '4']);
+    assert.equal(await page.locator('#shares .name').count(), 4);
     await page.click('[data-speed=fast]');
-    await page.waitForSelector('#result:not([hidden])', { timeout: 180000 });
-    assert.match(await page.textContent('#result-text'), /Rome wins in year \d+/);
+    await page.waitForSelector('#result:not([hidden])', { timeout: 240000 });
+    assert.match(await text(page, '#result-text'), /wins in year \d+/);
     await page.click('[data-detail=numbers]');
     assert.ok(await page.locator('#rows tr').count() > 10);
+    await page.click('[data-detail=story]');
+  });
+  await check('the film plays and its picture can be saved', async () => {
+    await page.click('#watch-film');
+    await page.waitForTimeout(4500);
+    const colours = await page.evaluate(() => {
+      const c = document.querySelector('#screen'), d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data, seen = new Set();
+      for (let i = 0; i < d.length; i += 4004) seen.add(`${d[i] >> 5},${d[i + 1] >> 5},${d[i + 2] >> 5}`);
+      return seen.size;
+    });
+    assert.ok(colours > 5, `${colours} colours`);
+    const [file] = await Promise.all([page.waitForEvent('download'), page.click('#picture-save')]);
+    assert.match(file.suggestedFilename(), /\.png$/);
+    await page.click('#film [data-close]');
+  });
+  await check('a champion can be kept, shared and sent into a new war', async () => {
+    await page.click('#keep-champion');
+    await page.click('#new-war');
+    await page.click('#tab-champions');
+    assert.equal(await page.locator('#champion-list li .name').count(), 1);
+    await page.click('#champion-list button >> nth=0');
+    await page.click('#page-war .main');
+    await page.waitForFunction(() => /is a champion raised from the seed/.test(document.querySelector('#entries').textContent));
+    const link = page.url();
+    assert.match(link, /c0=/);
+    const friend = await open({ viewport: { width: 1280, height: 800 } }, link);
+    await friend.waitForFunction(() => /is a champion raised from the seed/.test(document.querySelector('#entries').textContent));
+    await friend.context().close();
+  });
+  await check('the daily war remembers today’s tries', async () => {
+    await page.click('#new-war');
+    await page.click('#tab-daily');
+    await page.fill('#daily-seed', 'Oak');
+    await page.click('#page-daily .main');
+    await page.waitForFunction(() => document.querySelector('#rivals').textContent.startsWith('Oak against'));
+    await page.waitForSelector('#result:not([hidden])', { timeout: 240000 });
+    assert.match(await text(page, '#result-more'), /Oak is your best seed today/);
+    await page.click('#next-map');
+    assert.match(await text(page, '#daily-tries'), /Oak/);
+    await page.click('#setup [data-close]');
   });
   await check('phone screens fit without sideways scrolling', async () => {
     for (const [width, height] of [[360, 640], [390, 844], [844, 390]]) {
-      const phone = await open({ viewport: { width, height }, hasTouch: true });
-      await phone.waitForFunction(() => document.querySelectorAll('#entries li').length >= 2);
-      assert.ok(await phone.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${width}px`);
+      const phone = await open({ viewport: { width, height }, hasTouch: true }, `${home}#s=Constantinople&s=Alexandria&s=Thessaloniki&s=Mycenae&map=1&lead=0`);
+      await phone.waitForFunction(() => document.querySelectorAll('#entries li').length >= 4);
+      const fits = () => phone.evaluate(() => document.documentElement.scrollWidth <= innerWidth && [...document.querySelectorAll('dialog[open]')].every((d) => d.scrollWidth <= d.clientWidth));
+      assert.ok(await fits(), `${width}px`);
+      await phone.click('#new-war');
+      for (const tab of ['war', 'daily', 'champions']) { await phone.click(`#tab-${tab}`); assert.ok(await fits(), `${tab} at ${width}px`); }
       await phone.context().close();
     }
   });

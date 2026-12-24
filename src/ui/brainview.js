@@ -19,20 +19,19 @@ export function wayName(d, turned) {
 /** The strongest wish over all six looks, by the same rule the war uses. */
 export function decide(brain, genes = brain.genes) {
   let best = -1, bestGo = 0;
-  const thoughts = brain.looks.map((x) => x && think(genes, 0, brain.hidden, x));
-  for (let turn = 0; turn < 6; turn++) {
-    const d = brain.side ? (turn + 3) % 6 : turn;
-    if (thoughts[d] && thoughts[d].go > bestGo) { best = d; bestGo = thoughts[d].go; }
-  }
-  if (best >= 0 && Math.min(brain.troops - 1, Math.floor(brain.troops * thoughts[best].share)) <= 0) best = -1;
-  return { best, thoughts };
+  const { wishes, role } = think(genes, brain.hidden, brain.looks);
+  for (const d of brain.turns) if (wishes[d] && wishes[d].go > bestGo) { best = d; bestGo = wishes[d].go; }
+  if (best >= 0 && Math.min(brain.troops - 1, Math.floor(brain.troops * wishes[best].share)) <= 0) best = -1;
+  return { best, wishes, role };
 }
 
-export function describe(brain, { best, thoughts }, turned) {
-  if (best < 0) return 'It stays where it is.';
-  const share = Math.round(thoughts[best].share * 100);
-  const enemy = brain.owners[best] !== brain.side;
-  return `It ${enemy ? 'attacks' : 'sends help'} ${wayName(best, turned)} with ${share}% of its ${brain.troops} troops.`;
+export function describe(brain, { best, wishes }, turned) {
+  const unit = { 0: 'line troops', 1: 'a wall', 2: 'raiders', 3: 'scouts' }[brain.role];
+  if (best < 0) return `It holds as ${unit} and stays where it is.`;
+  const share = Math.round(wishes[best].share * 100);
+  const target = brain.owners[best];
+  const verb = target === brain.side ? 'sends help' : target < 0 ? 'moves into wild land' : 'attacks';
+  return `It fights as ${unit} and ${verb} ${wayName(best, turned)} with ${share}% of its ${brain.troops} troops.`;
 }
 
 /** mode: 'now', 'then' (the ancestor) or 'change' (the difference between them). */
@@ -41,9 +40,10 @@ export function drawNetwork(svg, brain, mode, look) {
   const genes = mode === 'then' ? brain.ancestor : mode === 'now' ? brain.genes
     : Float32Array.from({ length: GENES }, (_, g) => brain.genes[g] - brain.ancestor[g]);
   const x = brain.looks[look];
-  const active = mode === 'change' || !x ? null : think(genes, 0, hidden, x);
+  const thought = mode === 'change' || !x ? null : think(genes, hidden, brain.looks);
+  const active = thought && { cells: thought.wishes[look].cells, outputs: [thought.wishes[look].go, thought.wishes[look].share, thought.signal, ...thought.kinds.slice(1)] };
 
-  const width = 360, height = 400, left = 122, middle = 218, right = 286;
+  const width = 360, height = 440, left = 122, middle = 208, right = 270;
   const spread = (i, n) => 14 + (i + 0.5) * (height - 28) / n;
   svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
   svg.replaceChildren();
@@ -51,7 +51,7 @@ export function drawNetwork(svg, brain, mode, look) {
   const links = [];
   for (let h = 0; h < hidden; h++) {
     for (let i = 0; i < IN; i++) links.push([left, spread(i, IN), middle, spread(h, hidden), genes[h * IN + i]]);
-    OUTPUTS.forEach((_, o) => links.push([middle, spread(h, hidden), right, spread(o, 3), genes[OUT_START + o * (MAX_HIDDEN + 1) + h]]));
+    OUTPUTS.forEach((_, o) => links.push([middle, spread(h, hidden), right, spread(o, OUTPUTS.length), genes[OUT_START + o * (MAX_HIDDEN + 1) + h]]));
   }
   links.sort((a, b) => Math.abs(a[4]) - Math.abs(b[4]));
   for (const [x1, y1, x2, y2, weight] of links) {
@@ -75,8 +75,8 @@ export function drawNetwork(svg, brain, mode, look) {
   });
   for (let h = 0; h < hidden; h++) dot(middle, spread(h, hidden), active ? active.cells[h] : null);
   OUTPUTS.forEach((name, o) => {
-    const y = spread(o, 3);
-    const value = active ? [active.go, active.share, active.signal][o] : null;
+    const y = spread(o, OUTPUTS.length);
+    const value = active ? active.outputs[o] : null;
     dot(right, y, value);
     svg.append(node('text', { x: right + 14, y: y + 4.5 }, name));
     if (active) svg.append(node('text', { x: right + 14, y: y + 23, class: 'value' }, o === 1 ? `${Math.round(value * 100)}%` : value.toFixed(2)));

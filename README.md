@@ -1,68 +1,96 @@
 # Two Seeds
 
-Type two seeds. Each one grows an army of real neural networks, and they fight over a map while you watch. Nobody wrote their tactics: the war itself trains them.
+Type two, three or four seeds. Each one grows an army of real neural networks that race for land, fight, and evolve while you watch. Or lead a side yourself. Nobody wrote the brains' tactics: the war itself trains them.
 
-![Two armies meet on a hex map, with the war log beside it](docs/war.png)
+**[Play it online](https://saridakisstamatischristos.github.io/TwoSeeds/)**
 
-## Play
+![Three armies on a round hex map while plague spreads, with the war log beside it](docs/war.png)
 
-**[Play it online](https://saridakisstamatischristos.github.io/TwoSeeds/)**, or run it yourself:
+## What you can do
+
+- **Watch** two to four seeds fight over a map that is exactly fair to all of them.
+- **Lead** a side. Every 20 years you get one move: a fort, a road, supplies or a blessing. You never command soldiers.
+- **Read the war log.** Every line comes from something that was counted. Select one to replay that moment.
+- **Look inside** any tile: its network, its year 0 ancestor, the rules, and the code that is running.
+- **Keep champions.** Save a winning brain, send it as a link, and let it fight a friend's.
+- **Play the daily war.** Everyone gets the same rival and map. Find the seed that wins soonest.
+- **Watch the film.** Each war is cut into about a minute of turning points, which you can save as a video or a picture.
+
+The same seeds, map, champions and moves always give exactly the same war, so a link is enough to replay it. There is no server and no account. Champions and daily tries are stored in your own browser.
+
+## Run it yourself
 
 ```
 npm start
 ```
 
-Open http://localhost:8080. There is nothing to install or build; you only need Node 22 or newer.
-
-- **Watch** the front move. Bigger dots mean more troops.
-- **Read the war log**, and select any line to replay that moment.
-- **Drag the timeline** to look back at any year.
-- **Switch to Brain families** to see new kinds of brain appear and spread.
-- **Tap a tile** to open its network and compare it with its year 0 ancestor.
-- **Copy a challenge** and ask a friend to find a seed that beats yours. The same seeds and map number always give the same war.
-
-A war can also run in the terminal:
+Open http://localhost:8080. There is nothing to install or build; you only need Node 22 or newer. A war can also run in the terminal:
 
 ```
-node cli.js Athens Sparta 1 --numbers
+node cli.js Fire Ice Wind --map=1 --numbers
 ```
 
 ## How it works
 
-Every land tile, about 4,000 of them, has its own network: 15 inputs, 7 to 12 hidden cells and 3 outputs. Once a day it looks at its six neighbours and attacks, sends help or stays. It sees only what is next to it.
+Each of about 4,000 land tiles has its own network: 18 inputs, 7 to 12 hidden cells and 6 outputs. Once a day it looks at its six neighbours, gives one order, sends its friends a signal, and chooses to be line troops, a wall, raiders or scouts.
 
-Brains change in two ways:
+Brains change in three ways:
 
 1. The brain that leads an attack is copied, with small mutations, into the land it captures.
 2. Now and then a tile copies a neighbouring friend that has been at least as useful.
+3. Every 25 years each side's best brains fight past champions in a small training camp, and the winner teaches part of the land.
 
-There is no other training, and no tactic is written in the code. The rules of supply, terrain and battle are explained in the game under **Look inside**, which also shows the source files that are running.
-
-| File | What it does |
+| File in `src/engine` | What it does |
 |---|---|
-| `src/engine/brain.js` | The neural network, seed traits and mutation |
-| `src/engine/war.js` | One day of war: supply, decisions, battle, evolution, growth |
-| `src/engine/map.js` | Maps that are identical from both ends |
-| `src/engine/arena.js` | The learning tests |
-| `src/engine/chronicle.js` | The war log, written from counted events |
-| `src/engine/random.js` | Repeatable randomness |
-| `src/ui/` | Map drawing (WebGL 2), brain viewer and page |
+| `brain.js` | The neural network, seed traits and mutation |
+| `war.js` | One day of war: decisions, battle, evolution, supply, growth |
+| `camp.js` | Training against past champions |
+| `events.js` | Winter, plague, flood and rebellion |
+| `moves.js` | What a leader can do, and the simple adviser that leads rivals |
+| `map.js` | Maps that are identical from every homeland |
+| `arena.js` | The learning tests |
+| `chronicle.js` | The war log |
+| `challenge.js` | Links, champions and the daily war |
+
+`src/ui` holds the page: the map (WebGL 2), brain viewer, film and sound.
 
 ## Do they really learn?
 
-During each war, 32 brains from each side are frozen and fight 20 duels on small maps they have never seen. Measured over 10 complete wars, one of which ended before year 50:
+In years 50, 100 and 200, 32 brains from each side are frozen and fight 20 duels on small maps they have never seen.
 
-| Year | Duels won against their year 0 ancestors |
+**Against their untrained year 0 ancestors** (4 wars):
+
+| Year | Duels won |
 |---|---|
-| 50 | 336 of 360 |
-| 100 | 357 of 360 |
-| 200 | 240 of 240 |
-| 300 | 200 of 200 |
-| 400 | 200 of 200 |
+| 50 | 144 of 160 (90%) |
+| 100 | 148 of 160 (93%) |
+| 200 | 111 of 120 (93%) |
 
-Wars that ended early have no later tests, so the totals fall.
+**Against their own earlier brains**, which is much harder (10 wars; long wars only for the later rows):
 
-The ancestors are untrained random networks, so beating them shows that learning happened, not that the brains are strong. Against their own brains from the previous test, progress is clear up to year 100 and mixed afterwards. Evolution can lose skills as well as gain them, and the log says so when it happens.
+| Later brains | Earlier brains | Duels won by the later brains |
+|---|---|---|
+| Year 100 | Year 50 | 228 of 360 (63%) |
+| Year 200 | Year 50 | 161 of 200 (81%) |
+| Year 200 | Year 100 | 126 of 200 (63%) |
+| Year 290 | Year 200 | 48 of 80 (60%) |
+
+So on average they keep improving, but not every side does every time. The training camps matter here: in an earlier version, where the old champion could not defend its title, year 290 brains won only 41% against year 200.
+
+These are small samples from single evolutionary runs. The ancestors are random networks, so beating them shows that learning happened, not that the brains are strong.
+
+## Do a leader's moves matter?
+
+Measured on 6 pairs of seeds over 85 years, always using the same kind of move at the front and leading one side only, compared with the same war without a leader:
+
+| Move | Average change in land |
+|---|---|
+| Road | +9 percentage points |
+| Bless | +9 points |
+| Fort | +2 points |
+| Supplies | +1.5 points |
+
+Results varied a lot from war to war, and a badly placed move can hurt. Forts and supplies are situational: they were placed by a simple rule here, not to save a city or a surrounded army.
 
 ## Tests
 
@@ -71,12 +99,13 @@ npm test
 npm install && npx playwright install chromium && npm run test:browser
 ```
 
-They check, among other things, that a war replays exactly, that swapping the seeds gives the same war turned around, and that the brain shown on screen matches the one that fights.
+They check, among other things, that a war replays exactly in Chromium, Firefox and WebKit, that changing seats gives the same war turned or mirrored, that a shared link replays a leader's whole war, and that the brain on screen matches the one that fights.
 
 ## Limits
 
-- A war is one evolutionary run, not a benchmark. One seed beating another on one map does not make it better in general.
-- About half the measured wars ended in conquest and half ran to year 500. A few are over within 50 years.
+- A seed that wins on one map is not better in general.
+- 8 of 10 measured wars ended in conquest, between years 57 and 265. The others ran to year 300.
 - "Fast" depends on your device, because it runs as many days as the processor allows.
+- Links from version 1 still open the same seeds and map number, but the rules changed, so the war is a different one.
 
 The fonts are Sofia Sans and Sofia Sans Extra Condensed, under the SIL Open Font License (`fonts/OFL.txt`).

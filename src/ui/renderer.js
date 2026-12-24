@@ -1,9 +1,10 @@
 /**
  * Draws the map on the graphics card. One shader works out, for every pixel,
- * which hex it is in and how to ink it, so 4,700 tiles cost almost nothing.
+ * which hex it is in and how to ink it, so thousands of tiles cost almost nothing.
  *
- * The look is a two-colour print: each side is one ink, and the size of the
- * dot in a tile is the number of troops there.
+ * The look is a colour print: each side is one ink, and the size of the
+ * mark in a tile is the number of troops there. The shape of the mark is the
+ * kind of unit: disc, block (wall), arrow (raiders) or ring (scouts).
  */
 const VERTEX = `#version 300 es
 void main() { vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2); gl_Position = vec4(p * 2.0 - 1.0, 0, 1); }`;
@@ -16,8 +17,9 @@ uniform vec2 uSize;        // canvas size in pixels
 uniform vec2 uGrid;        // columns, rows
 uniform vec3 uView;        // map x and y at the canvas centre, pixels per tile
 uniform float uTurned;     // 1 on tall screens, where the map stands on its side
-uniform float uBlend, uFamilies, uPulse;
-uniform vec3 uInkA, uInkB, uPaper, uSea, uLine;
+uniform float uBlend, uFamilies, uPulse, uWinter;
+uniform vec3 uInks[4];
+uniform vec3 uPaper, uSea, uLine;
 out vec4 colour;
 const float ROW = 0.8660254;
 
@@ -25,11 +27,17 @@ vec2 centre(ivec2 c) { return vec2(float(c.x) + 0.5 + 0.5 * float(c.y & 1), (flo
 bool inside(ivec2 c) { return c.x >= 0 && c.y >= 0 && c.x < int(uGrid.x) && c.y < int(uGrid.y); }
 uvec4 tile(ivec2 c) { return inside(c) ? texelFetch(uNow, c, 0) : uvec4(0); }
 
-vec3 familyInk(float h, vec3 ink, bool first) {
-  vec3 a = first ? vec3(0.10, 0.16, 0.52) : vec3(0.52, 0.05, 0.16);
-  vec3 b = first ? vec3(0.05, 0.62, 0.74) : vec3(1.00, 0.55, 0.16);
-  vec3 c = first ? vec3(0.52, 0.42, 0.90) : vec3(0.98, 0.42, 0.58);
+vec3 familyInk(float h, vec3 ink) {
+  vec3 a = ink * 0.5, b = mix(ink, vec3(1), 0.45), c = mix(ink, ink.brg, 0.4);
   return h < 0.34 ? mix(a, ink, h * 3.0) : h < 0.67 ? mix(ink, b, (h - 0.34) * 3.0) : mix(b, c, (h - 0.67) * 3.0);
+}
+
+// Distance outside the mark for each kind of unit: disc, block (wall), arrow (raiders), ring (scouts).
+float mark(vec2 v, float size, uint role) {
+  if (role == 1u) return max(abs(v.x), abs(v.y)) - size * 0.88;
+  if (role == 2u) return max(abs(v.x) * 0.866 + v.y * 0.5, -v.y) - size * 0.72;
+  if (role == 3u) return abs(length(v) - size * 0.78) - size * 0.26;
+  return length(v) - size;
 }
 
 void main() {
@@ -61,42 +69,69 @@ void main() {
     return;
   }
 
-  bool first = here.r == 1u;
-  vec3 ink = first ? uInkA : uInkB;
+  bool wild = here.r == 1u;
+  vec3 paper = mix(uPaper, vec3(0.93, 0.97, 1.0), uWinter);
+  vec3 ink = wild ? mix(uPaper, uLine, 0.42) : uInks[int(here.r) - 2];
   uint ground = texelFetch(uTerrain, near, 0).r;
   float troops = mix(float(texelFetch(uBefore, near, 0).g), float(here.g), uBlend);
   float full = clamp(troops / 130.0, 0.0, 1.0);
   float fill = ground == 3u ? 0.42 : ground == 2u ? 0.33 : 0.22;
+  uint role = (here.a >> 5) & 3u;
+  vec2 v = p - centre(near);
+  vec2 upright = uTurned > 0.5 ? vec2(-v.y, v.x) : v; // marks stay the right way up on tall screens
 
-  if (uFamilies > 0.5) {
-    vec3 family = familyInk(float(here.b) / 255.0, ink, first);
-    colour = vec4(mix(uPaper, family, 0.62 + 0.38 * full), 1);
+  if (uFamilies > 0.5 && !wild) {
+    colour = vec4(mix(paper, familyInk(float(here.b) / 255.0, ink), 0.62 + 0.38 * full), 1);
   } else {
-    vec3 base = mix(uPaper, ink, fill);
-    float radius = 0.08 + 0.46 * sqrt(full);
-    float dotted = 1.0 - smoothstep(radius - pixel * 0.7, radius + pixel * 0.7, sqrt(d1));
-    colour = vec4(mix(base, ink, dotted), 1);
+    vec3 base = mix(paper, ink, wild ? fill * 0.45 : fill);
+    if ((here.a & 128u) != 0u) base = mix(base, uSea, 0.75); // blessed or freshly supplied
+    float size = 0.08 + 0.42 * sqrt(full);
+    float inked = 1.0 - smoothstep(-pixel * 0.7, pixel * 0.7, mark(upright, size, wild ? 0u : role));
+    colour = vec4(mix(base, ink, inked), 1);
     // Cut off from supply: the tile turns pale and striped.
-    if ((here.a & 2u) != 0u && fract((p.x + p.y) * 2.0) < 0.5) colour.rgb = mix(colour.rgb, uPaper, 0.75);
+    if ((here.a & 2u) != 0u && fract((p.x + p.y) * 2.0) < 0.5) colour.rgb = mix(colour.rgb, paper, 0.75);
+    // Plague: dark specks.
+    if ((here.a & 4u) != 0u) {
+      vec2 speck = fract(p * 3.1) - 0.5;
+      colour.rgb = mix(uLine, colour.rgb, smoothstep(0.24, 0.24 + pixel * 3.0, length(speck)));
+    }
+  }
+  if ((here.a & 16u) != 0u) {
+    // Roads run from tile to tile.
+    float road = 1e9;
+    for (int k = 0; k < 6; k++) {
+      ivec2 c = near + (k == 0 ? ivec2(1, 0) : k == 1 ? ivec2(-1, 0) : ivec2((near.y & 1) - 1 + (k & 1), k < 4 ? -1 : 1));
+      if ((tile(c).a & 16u) == 0u) continue;
+      vec2 way = centre(c) - centre(near);
+      road = min(road, length(v - way * clamp(dot(v, way), 0.0, 0.5)));
+    }
+    colour.rgb = mix(uLine, colour.rgb, smoothstep(0.10, 0.10 + pixel, road));
   }
   if ((here.a & 1u) != 0u) {
     float ring = smoothstep(0.30, 0.42, sqrt(d1));
-    colour.rgb = mix(colour.rgb, uPaper, (1.0 - ring) * uPulse);
+    colour.rgb = mix(colour.rgb, paper, (1.0 - ring) * uPulse);
+  }
+  if ((here.a & 8u) != 0u && (there.a & 8u) == 0u) { // fort walls
+    colour.rgb = mix(uLine, colour.rgb, smoothstep(0.2, 0.2 + pixel, edge));
   }
   if (there.r != here.r) {
-    float width = there.r == 0u ? 0.05 : 0.13;
+    float width = there.r == 0u ? 0.05 : here.r == 1u || there.r == 1u ? 0.07 : 0.13;
     colour.rgb = mix(uLine, colour.rgb, smoothstep(width, width + pixel * 1.2, edge));
   }
 }`;
 
 export const COLOURS = {
-  a: [35, 71, 197], b: [214, 40, 57], paper: [255, 247, 224], sea: [255, 201, 49], line: [28, 18, 64],
+  sides: [[35, 71, 197], [214, 40, 57], [8, 128, 106], [122, 48, 152]],
+  paper: [255, 247, 224], sea: [255, 201, 49], line: [28, 18, 64], wild: [214, 200, 165],
 };
 
 export class MapView {
-  constructor(canvas, overlay) {
+  /** Give `fixed` = [width, height] to draw at one size off screen, as the film does. */
+  constructor(canvas, overlay, fixed = null) {
     this.canvas = canvas;
     this.overlay = overlay;
+    this.fixed = fixed;
+    this.winter = 0;
     this.pen = overlay.getContext('2d');
     this.gl = canvas.getContext('webgl2', { antialias: false, alpha: false, powerPreference: 'low-power' });
     if (!this.gl) throw new Error('no-webgl');
@@ -134,12 +169,14 @@ export class MapView {
       return texture;
     });
     const paint = (name, rgb) => gl.uniform3f(this.at(name), rgb[0] / 255, rgb[1] / 255, rgb[2] / 255);
-    paint('uInkA', COLOURS.a); paint('uInkB', COLOURS.b); paint('uPaper', COLOURS.paper);
+    gl.uniform3fv(this.at('uInks'), COLOURS.sides.flat().map((c) => c / 255));
+    paint('uPaper', COLOURS.paper);
     paint('uSea', COLOURS.sea); paint('uLine', COLOURS.line);
   }
 
   setMap(map) {
     this.map = map;
+    this.winter = 0;
     this.now = null;
     this.resetView();
     const { gl } = this;
@@ -148,8 +185,9 @@ export class MapView {
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8UI, map.width, map.height, 0, gl.RED_INTEGER, gl.UNSIGNED_BYTE, map.terrain);
   }
 
-  show(bytes) {
+  show(bytes, winter = false) {
     this.before = this.now ?? bytes;
+    this.winterAim = winter ? 1 : 0;
     this.now = bytes;
     this.shownAt = performance.now();
     this.changed = true;
@@ -161,8 +199,8 @@ export class MapView {
   }
 
   resize() {
-    const box = this.canvas.getBoundingClientRect();
-    const ratio = Math.min(2.5, window.devicePixelRatio || 1);
+    const box = this.fixed ? { width: this.fixed[0], height: this.fixed[1] } : this.canvas.getBoundingClientRect();
+    const ratio = this.fixed ? 1 : Math.min(2.5, window.devicePixelRatio || 1);
     this.css = [box.width, box.height];
     for (const c of [this.canvas, this.overlay]) {
       const w = Math.round(box.width * ratio), h = Math.round(box.height * ratio);
@@ -247,7 +285,9 @@ export class MapView {
       this.changed = false;
     }
     const blend = smoothness ? Math.min(1, (time - this.shownAt) / smoothness) : 1;
+    this.winter += ((this.winterAim ?? 0) - this.winter) * 0.08;
     gl.viewport(0, 0, this.canvas.width, this.canvas.height);
+    gl.uniform1f(this.at('uWinter'), this.winter * 0.8);
     gl.uniform2f(this.at('uSize'), this.canvas.width, this.canvas.height);
     gl.uniform2f(this.at('uGrid'), map.width, map.height);
     gl.uniform3f(this.at('uView'), this.focus[0], this.focus[1], this.scale * this.ratio);
