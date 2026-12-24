@@ -135,6 +135,7 @@ dialog header { position: sticky; top: 0; z-index: 1; background: var(--stock); 
 #network text { font: 650 13px "Sofia Sans", sans-serif; fill: var(--ink); }
 #network .value { font-weight: 400; }
 #network line.push { stroke: #007f86; } #network line.hold { stroke: #d9650b; }
+#network .fresh { fill: var(--stock); }
 #network .cell { fill: var(--paper); stroke: var(--ink); stroke-width: 1.5; }
 #network .cell.push { fill: #007f86; } #network .cell.hold { fill: #d9650b; }
 #page-rules p { max-width: 66ch; }

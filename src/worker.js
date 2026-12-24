@@ -2,7 +2,6 @@
 import { War, DAYS_PER_YEAR } from './engine/war.js';
 import { Chronicle } from './engine/chronicle.js';
 import { LearningTests } from './engine/arena.js';
-import { GENES } from './engine/brain.js';
 import { FIRST_MOVE, MOVE_GAP, whyNot } from './engine/moves.js';
 import { roundGenes } from './engine/challenge.js';
 
@@ -100,7 +99,7 @@ function inspect(tile) {
     tile, side, day: war.day,
     hidden: war.traits[side].hidden,
     turns: [...war.map.compass[side]],
-    genes: war.genes.slice(tile * GENES, (tile + 1) * GENES),
+    genes: war.brainAt(tile),
     ancestor: root.genes,
     family: chronicle.familyName(family.id), familyBorn: Math.floor(family.born / DAYS_PER_YEAR),
     copies: war.copies[tile], troops: war.troops[tile], supply: war.supply[tile], role: war.role[tile],

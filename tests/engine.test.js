@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { War, HOLD, ATTACK, HELP, WILD } from '../src/engine/war.js';
 import { createMap, SIZES, SEA } from '../src/engine/map.js';
-import { think, mutateBrain, founderBrain, traitsFromSeed, GENES, OUTPUTS, INPUTS } from '../src/engine/brain.js';
+import { think, growBrain, grownCells, CELL_GENES, MAX_GROWN, mutateBrain, founderBrain, traitsFromSeed, GENES, OUTPUTS, INPUTS } from '../src/engine/brain.js';
 import { hashText } from '../src/engine/random.js';
 import { Chronicle, logAsText } from '../src/engine/chronicle.js';
 import { whyNot } from '../src/engine/moves.js';
@@ -180,7 +180,7 @@ test('a leader gets moves, each move works, and the link replays the whole war',
 
 test('long wars match short ones until year 300, and the length travels in the link', () => {
   const seeds = ['north', 'south'];
-  const long = new War({ seeds, years: 0 }), short = new War({ seeds });
+  const long = new War({ seeds, years: 0, growth: false }), short = new War({ seeds });
   const log = new Chronicle(long);
   while (short.step()) { long.step(); log.watch(); }
   assert.equal(short.day, 3000);
@@ -194,11 +194,58 @@ test('long wars match short ones until year 300, and the length travels in the l
   assert.match(log.entries.at(-1).text, /called off/);
   const link = unpackWar(packWar({ seeds, mapNumber: 1, years: 0, endDay: long.day }));
   assert.deepEqual([link.years, link.endDay], [0, long.day]);
-  const again = new War(link);
+  const again = new War({ ...link, growth: false });
   while (again.step());
   assert.equal(again.fingerprint(), long.fingerprint());
   assert.equal(unpackWar('s=a&s=b&years=1000').years, 1000);
   assert.equal(unpackWar('s=a&s=b&years=77&end=5').years, 300);
+});
+
+test('a dividing cell changes nothing at first, and brains stay within their limits', () => {
+  const seed = hashText('Rome'), { hidden } = traitsFromSeed(seed);
+  const war = run({ seeds: ['Rome', 'Carthage'] }, 50);
+  const looks = war.looks(war.map.tiles.find((t) => war.owner[t] === 0));
+  const room = new Float32Array(GENES + MAX_GROWN * CELL_GENES);
+  room.set(founderBrain(seed, traitsFromSeed(seed), 0));
+  let grown = 0, births = 0, deaths = 0;
+  for (let i = 0; i < 6000; i++) {
+    const before = think(room.slice(0, GENES + grown * CELL_GENES), hidden, looks);
+    const next = growBrain(room, 0, hidden, grown, i);
+    if (next > grown) {
+      births++;
+      const after = think(room.slice(0, GENES + next * CELL_GENES), hidden, looks);
+      before.wishes.forEach((w, d) => { if (w) assert.ok(Math.abs(w.go - after.wishes[d].go) < 1e-4); });
+      assert.equal(before.role, after.role);
+    } else if (next < grown) deaths++;
+    grown = next;
+    assert.ok(grown >= 0 && grown <= MAX_GROWN);
+    assert.ok(room.subarray(GENES + grown * CELL_GENES).every((g) => g === 0));
+  }
+  assert.ok(births > 20 && deaths > 5);
+});
+
+test('long wars grow brains that replay, stay fair, agree with the readable brain and travel in links', () => {
+  const a = run({ seeds: ['iron', 'silk'], years: 1000 }, 1200), b = run({ seeds: ['silk', 'iron'], years: 1000 }, 1200);
+  const image = a.map.images[1];
+  let cells = 0;
+  for (const t of a.map.tiles) {
+    assert.equal(a.owner[t] < 0 ? WILD : 1 - a.owner[t], b.owner[image[t]]);
+    assert.deepEqual(a.brainAt(t), b.brainAt(image[t]));
+    cells += a.grown[t];
+  }
+  assert.ok(cells > a.map.tiles.length * 0.2, `${cells} cells`);
+  const plan = [...a.map.tiles].filter((t) => a.owner[t] >= 0).map((t) => ({ t, ...think(a.brainAt(t), a.traits[a.owner[t]].hidden, a.looks(t)) }));
+  a.decide();
+  for (const p of plan) assert.ok(Math.abs(a.signal[p.t] - p.signal) < 1e-6);
+
+  const grown = a.brainAt([...a.map.tiles].sort((x, y) => a.grown[y] - a.grown[x])[0]);
+  assert.ok(grownCells(grown) > 0);
+  const champion = { name: 'Ferrum', seed: 'iron', genes: roundGenes(grown) };
+  assert.deepEqual(unpackChampion(packChampion(champion)), champion);
+  // It can enter a normal war too, where nobody grows.
+  const war = run({ seeds: ['Ferrum', 'moon'], champions: [champion, null] }, 200);
+  assert.ok(war.map.tiles.every((t) => war.owner[t] !== 1 || war.grown[t] === 0));
+  assert.ok(war.map.tiles.some((t) => war.owner[t] === 0 && war.grown[t] === grownCells(grown)));
 });
 
 test('a champion survives a trip through a link and beats a fresh seed', () => {

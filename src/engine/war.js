@@ -13,7 +13,7 @@ import { hash, chance, hashText } from './random.js';
 import { createMap, SIZES, SEA, CITY, DEFENCE, GROWTH, TRAVEL } from './map.js';
 import {
   GENES, IN, OUT_START, MAX_HIDDEN, SELF_INPUTS, ROLES, LINE, SCOUT, squash,
-  traitsFromSeed, founderBrain, mutateBrain, brainDistance,
+  traitsFromSeed, founderBrain, mutateBrain, growBrain, grownCells, brainDistance, CELL_GENES, MAX_GROWN,
 } from './brain.js';
 import { runEvents } from './events.js';
 import { makeMove, advise, FIRST_MOVE, MOVE_GAP, MOVE_BANK } from './moves.js';
@@ -40,7 +40,7 @@ const ROADS_PACE = 0.025;       // ...and reach this much further every year
 const GUNS_FROM = 110;          // siege guns arrive in this year...
 const GUNS_GROW = 90;           // ...and take this many years to spread...
 const GUNS = 0.55;              // ...until every defence is this much weaker
-export const RUIN_FROM = 300;        // in long wars, defences crumble further from this year...
+export const RUIN_FROM = 300;        // in wars without a limit, defences crumble further from this year...
 const RUIN_GROW = 300;          // ...for this many years...
 const RUIN = 0.5;               // ...until they are this much weaker again
 const SUPPLY_REACH = 160;       // travel cost supplies survive on a full-size map
@@ -80,7 +80,7 @@ export function homeNumbers(seeds, champions = []) {
   return seeds.map((name, side) => {
     let home = hashText(name);
     const champion = champions[side];
-    if (champion) for (let g = 0; g < GENES; g++) home = hash(home, Math.round(champion.genes[g] * 2048));
+    if (champion) for (let g = 0; g < champion.genes.length; g++) home = hash(home, Math.round(champion.genes[g] * 2048));
     while (used.has(home)) home = hash(home, 2);
     used.add(home);
     return home;
@@ -97,10 +97,11 @@ export class War {
    * @param {{day: number, side: number, kind: string, tile: number}[]} [setup.moves] a player's moves to replay
    * @param {number} [setup.years] one of LENGTHS
    * @param {number} [setup.endDay] the day somebody ended an unlimited war by hand
+   * @param {boolean} [setup.growth] whether brains can grow new cells; only in long wars unless you say so
    * @param {boolean} [setup.evolve] false in tests and practice, where brains stay frozen
    * @param {Float32Array[][]} [setup.brains] with `traits`: start from these brains instead
    */
-  constructor({ seeds, mapNumber = 1, size, champions = [], leaders = [], moves = [], years = WAR_YEARS, endDay = 0, evolve = true, camps = true, events = true, brains = null, traits = null }) {
+  constructor({ seeds, mapNumber = 1, size, champions = [], leaders = [], moves = [], years = WAR_YEARS, endDay = 0, evolve = true, camps = true, events = true, brains = null, traits = null, growth = years !== WAR_YEARS }) {
     const sides = seeds.length;
     this.seeds = seeds;
     this.sides = sides;
@@ -111,6 +112,7 @@ export class War {
     this.endDay = endDay || (years ? years * DAYS_PER_YEAR : Infinity);
     this.evolve = evolve;
     this.events = evolve && events;
+    this.growth = evolve && growth;
     this.daysPerYear = DAYS_PER_YEAR;
     this.homes = homeNumbers(seeds, champions);
     this.map = mapFor(size ?? SIZES[sides], this.homes, mapNumber);
@@ -121,7 +123,12 @@ export class War {
     this.day = 0;
     this.owner = new Int8Array(n).fill(WILD);
     this.troops = new Int32Array(n);
-    this.genes = new Float32Array(n * GENES);
+    // Room for each tile's brain. Brains from elsewhere may already have grown.
+    const largest = [...(brains?.flat() ?? []), ...champions.flatMap((c) => (c ? [c.genes] : []))]
+      .reduce((most, genes) => Math.max(most, grownCells(genes)), this.growth ? MAX_GROWN : 0);
+    this.stride = GENES + largest * CELL_GENES;
+    this.genes = new Float32Array(n * this.stride);
+    this.grown = new Uint8Array(n);        // cells each brain has grown
     this.role = new Uint8Array(n);
     this.family = new Uint32Array(n);
     this.copies = new Uint16Array(n);      // copies since the founding brain
@@ -164,8 +171,8 @@ export class War {
     this.raw = new Int32Array(n * sides);
     this.earned = new Float64Array(n);
     this.queue = new Int32Array(n);
-    this.hiddenBase = new Float64Array(MAX_HIDDEN);
-    this.hiddenMean = new Float64Array(MAX_HIDDEN);
+    this.hiddenBase = new Float64Array(MAX_HIDDEN + MAX_GROWN);
+    this.hiddenMean = new Float64Array(MAX_HIDDEN + MAX_GROWN);
     this.buckets = Array.from({ length: 5 }, () => new Int32Array(n * 6));
     this.captures = [];
 
@@ -187,7 +194,7 @@ export class War {
       return Array.from({ length: FOUNDERS }, (_, i) => {
         if (!champion) return founderBrain(seed, this.traits[side], i);
         const genes = Float32Array.from(champion.genes);
-        if (i) mutateBrain(genes, 0, this.traits[side], hash(seed, 2000 + i));
+        if (i) mutateBrain(genes, 0, this.traits[side], hash(seed, 2000 + i), grownCells(genes));
         return genes;
       });
     });
@@ -203,9 +210,17 @@ export class War {
       const pick = hash(key[t], 5) % founders[side].length;
       this.owner[t] = side;
       this.troops[t] = 50;
-      this.genes.set(founders[side][pick], t * GENES);
+      this.setBrain(t, founders[side][pick]);
       this.family[t] = first[side][pick];
     }
+  }
+
+  /** Brains are copied out and in at their own length: a grown brain is longer. */
+  brainAt(t) { return this.genes.slice(t * this.stride, t * this.stride + GENES + this.grown[t] * CELL_GENES); }
+
+  setBrain(t, brain) {
+    this.genes.set(brain, t * this.stride);
+    this.grown[t] = grownCells(brain);
   }
 
   foundFamily(side, genes, parent) {
@@ -339,11 +354,12 @@ export class War {
     const { near, tiles, terrain, compass, key } = this.map;
     const { owner, genes, hiddenBase, hiddenMean, order, sent, action, troops, nextSignal, role } = this;
     const x = new Float64Array(IN);
-    const W = MAX_HIDDEN + 1;
+    const W = MAX_HIDDEN + 1, { stride, grown } = this;
     for (const t of tiles) {
       const side = owner[t];
       if (side < 0) { order[t] = -1; sent[t] = 0; action[t] = HOLD; nextSignal[t] = 0; continue; }
-      const hidden = this.traits[side].hidden, base = t * GENES, o = base + OUT_START, turns = compass[side];
+      const hidden = this.traits[side].hidden, base = t * stride, o = base + OUT_START, turns = compass[side];
+      const extra = base + GENES, end = extra + grown[t] * CELL_GENES;
       let best = 0, bestDir = -1, bestShare = 0, looks = 0;
       hiddenMean.fill(0);
       for (let turn = 0; turn < 6; turn++) {
@@ -357,6 +373,11 @@ export class War {
             for (let i = 0, g = base + h * IN; i < SELF_INPUTS; i++) sum += genes[g + i] * x[i];
             hiddenBase[h] = sum;
           }
+          for (let g = extra, h = hidden; g < end; g += CELL_GENES, h++) {
+            let sum = 0;
+            for (let i = 0; i < SELF_INPUTS; i++) sum += genes[g + i] * x[i];
+            hiddenBase[h] = sum;
+          }
         }
         let go = genes[o + MAX_HIDDEN], many = genes[o + W + MAX_HIDDEN];
         for (let h = 0; h < hidden; h++) {
@@ -367,12 +388,24 @@ export class War {
           go += genes[o + h] * cell;
           many += genes[o + W + h] * cell;
         }
+        for (let g = extra, h = hidden; g < end; g += CELL_GENES, h++) { // cells grown later
+          let sum = hiddenBase[h];
+          for (let i = SELF_INPUTS; i < IN; i++) sum += genes[g + i] * x[i];
+          const cell = squash(sum);
+          hiddenMean[h] += cell;
+          go += genes[g + IN] * cell;
+          many += genes[g + IN + 1] * cell;
+        }
         if (go > best) { best = go; bestDir = d; bestShare = 0.5 + 0.45 * squash(many); }
       }
       let say = genes[o + 2 * W + MAX_HIDDEN];
       for (let h = 0; h < hidden; h++) {
         hiddenMean[h] /= looks || 1;
         say += genes[o + 2 * W + h] * hiddenMean[h];
+      }
+      for (let g = extra, h = hidden; g < end; g += CELL_GENES, h++) {
+        hiddenMean[h] /= looks || 1;
+        say += genes[g + IN + 2] * hiddenMean[h];
       }
       nextSignal[t] = squash(say);
       if ((this.day + key[t]) % ROLE_DAYS === 0) {
@@ -382,6 +415,7 @@ export class War {
           const start = o + (2 + r) * W;
           let wish = genes[start + MAX_HIDDEN];
           for (let h = 0; h < hidden; h++) wish += genes[start + h] * hiddenMean[h];
+          for (let g = extra, h = hidden; g < end; g += CELL_GENES, h++) wish += genes[g + IN + 2 + r] * hiddenMean[h];
           if (wish > strongest) { strongest = wish; role[t] = r; }
         }
       }
@@ -418,8 +452,8 @@ export class War {
     this.captures.length = 0;
     const walls = 1 + WALLS * Math.max(0, 1 - this.day / DAYS_PER_YEAR / WALLS_GONE);
     let guns = 1 - GUNS * Math.min(1, Math.max(0, (this.day / DAYS_PER_YEAR - GUNS_FROM) / GUNS_GROW));
-    // Long wars only: past year 300 defences keep crumbling, so a deadlock cannot last forever.
-    guns *= 1 - RUIN * Math.min(1, Math.max(0, (this.day / DAYS_PER_YEAR - RUIN_FROM) / RUIN_GROW));
+    // Wars without a limit only: past year 300 defences keep crumbling, so a deadlock cannot last forever.
+    if (!this.years) guns *= 1 - RUIN * Math.min(1, Math.max(0, (this.day / DAYS_PER_YEAR - RUIN_FROM) / RUIN_GROW));
     for (const t of tiles) {
       if (order[t] < 0) continue;
       const target = near[t * 6 + order[t]];
@@ -539,34 +573,37 @@ export class War {
 
   /** Make every copy from this morning's brains first, then move them all in together. */
   copyAll(copies) {
-    const { genes, family, merit, traits, map } = this;
+    const { genes, family, merit, traits, map, stride, grown } = this;
     const total = copies.length / 3;
-    if (!this.nursery || this.nursery.length < total * GENES) this.nursery = new Float32Array(total * GENES * 2);
+    if (!this.nursery || this.nursery.length < total * stride) this.nursery = new Float32Array(total * stride * 2);
     const nursery = this.nursery, facts = [];
     for (let i = 0; i < total; i++) {
       const child = copies[i * 3], parent = copies[i * 3 + 1], side = copies[i * 3 + 2];
-      const at = i * GENES;
-      nursery.set(genes.subarray(parent * GENES, (parent + 1) * GENES), at);
-      let line = family[parent];
+      const at = i * stride;
+      nursery.set(genes.subarray(parent * stride, (parent + 1) * stride), at);
+      let line = family[parent], cells = grown[parent];
       if (this.evolve) {
-        mutateBrain(nursery, at, traits[side], hash(map.key[child], this.day, 21));
-        line = this.familyOf(nursery, at, side, line);
+        if (this.growth) cells = growBrain(nursery, at, traits[side].hidden, cells, hash(map.key[child], this.day, 23));
+        mutateBrain(nursery, at, traits[side], hash(map.key[child], this.day, 21), cells);
+        line = this.familyOf(nursery, at, side, line, cells);
       }
-      facts.push(line, Math.min(65535, this.copies[parent] + 1), merit[parent] * 0.5);
+      facts.push(line, Math.min(65535, this.copies[parent] + 1), merit[parent] * 0.5, cells);
     }
     for (let i = 0; i < total; i++) {
       const child = copies[i * 3];
-      genes.set(nursery.subarray(i * GENES, (i + 1) * GENES), child * GENES);
-      family[child] = facts[i * 3];
-      this.copies[child] = facts[i * 3 + 1];
-      merit[child] = facts[i * 3 + 2];
+      genes.set(nursery.subarray(i * stride, (i + 1) * stride), child * stride);
+      family[child] = facts[i * 4];
+      this.copies[child] = facts[i * 4 + 1];
+      merit[child] = facts[i * 4 + 2];
+      grown[child] = facts[i * 4 + 3];
     }
   }
 
   /** The family a brain belongs to: its parent's, or a new one if it has drifted too far from the founder. */
-  familyOf(genes, at, side, line) {
-    const drifted = brainDistance(genes, at, this.families[line].genes, 0, this.traits[side].links) > FAMILY_GAP;
-    return drifted ? this.foundFamily(side, genes.subarray(at, at + GENES), line) : line;
+  familyOf(genes, at, side, line, grown) {
+    const founder = this.families[line].genes;
+    const drifted = brainDistance(genes, at, founder, 0, this.traits[side].links, grown, grownCells(founder)) > FAMILY_GAP;
+    return drifted ? this.foundFamily(side, genes.subarray(at, at + GENES + grown * CELL_GENES), line) : line;
   }
 
   /** Camp winners teach these tiles directly. */
@@ -575,13 +612,14 @@ export class War {
     let line = 0, close = Infinity;
     for (const t of this.map.tiles) { // find the family the winner came from
       if (this.owner[t] !== side || this.families[this.family[t]].id === line) continue;
-      const gap = brainDistance(winner, 0, this.families[this.family[t]].genes, 0, this.traits[side].links);
+      const founder = this.families[this.family[t]].genes;
+      const gap = brainDistance(winner, 0, founder, 0, this.traits[side].links, grownCells(winner), grownCells(founder));
       if (gap < close) { close = gap; line = this.family[t]; }
     }
     for (const t of pupils) {
-      this.genes.set(winner, t * GENES);
-      mutateBrain(this.genes, t * GENES, this.traits[side], hash(this.map.key[t], this.day, 22));
-      this.family[t] = this.familyOf(this.genes, t * GENES, side, line);
+      this.setBrain(t, winner);
+      mutateBrain(this.genes, t * this.stride, this.traits[side], hash(this.map.key[t], this.day, 22), this.grown[t]);
+      this.family[t] = this.familyOf(this.genes, t * this.stride, side, line, this.grown[t]);
       this.copies[t] = Math.min(65535, this.copies[t] + 1);
     }
   }
@@ -675,7 +713,7 @@ export class War {
     const proven = this.camp?.winners[side].at(-1);
     if (proven) return Float32Array.from(proven);
     const best = this.bestBrain(side);
-    return this.genes.slice(best * GENES, (best + 1) * GENES);
+    return this.brainAt(best);
   }
 
   /** The most useful brain in a side's largest family. */
@@ -694,7 +732,7 @@ export class War {
     const bits = new Uint32Array(this.genes.buffer);
     for (const t of this.map.tiles) {
       h = hash(h, this.owner[t], this.troops[t], this.family[t]);
-      if (this.owner[t] >= 0) for (let g = t * GENES; g < (t + 1) * GENES; g += 7) h = Math.imul(h ^ bits[g], 0x01000193);
+      if (this.owner[t] >= 0) for (let g = t * this.stride, end = g + GENES + this.grown[t] * CELL_GENES; g < end; g += 7) h = Math.imul(h ^ bits[g], 0x01000193);
     }
     return h >>> 0;
   }

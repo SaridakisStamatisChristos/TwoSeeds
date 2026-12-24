@@ -3,7 +3,7 @@
  * map number, any champions, and the moves its leader made: replaying them
  * gives exactly the same war, so nothing is stored on a server.
  */
-import { GENES } from './brain.js';
+import { GENES, CELL_GENES, MAX_GROWN } from './brain.js';
 import { LENGTHS } from './war.js';
 
 const KINDS = { f: 'fort', r: 'road', s: 'supplies', b: 'bless' };
@@ -21,12 +21,15 @@ export function packGenes(genes) {
   return btoa(text).replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '');
 }
 
+export const sameGenes = (a, b) => a.length === b.length && a.every((g, i) => g === b[i]);
+
 /** Returns null for anything that is not a complete brain. */
 export function unpackGenes(text) {
   try {
     const bytes = atob(String(text).replaceAll('-', '+').replaceAll('_', '/'));
-    if (bytes.length !== GENES * 2) return null;
-    return Float32Array.from({ length: GENES }, (_, i) => (((bytes.charCodeAt(i * 2) << 8 | bytes.charCodeAt(i * 2 + 1)) << 16) >> 16) / STEPS);
+    const grown = (bytes.length / 2 - GENES) / CELL_GENES; // a champion of a long war may have grown extra cells
+    if (!Number.isInteger(grown) || grown < 0 || grown > MAX_GROWN) return null;
+    return Float32Array.from({ length: bytes.length / 2 }, (_, i) => (((bytes.charCodeAt(i * 2) << 8 | bytes.charCodeAt(i * 2 + 1)) << 16) >> 16) / STEPS);
   } catch { return null; }
 }
 

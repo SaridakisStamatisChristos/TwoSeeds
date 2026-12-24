@@ -5,10 +5,10 @@ import { Film, drawLand, pictureAt } from './film.js';
 import { Sound } from './sound.js';
 import { logAsText } from '../engine/chronicle.js';
 import { TERRAIN_NAMES } from '../engine/map.js';
-import { brainDistance } from '../engine/brain.js';
+import { brainDistance, grownCells, GENES } from '../engine/brain.js';
 import { WAR_YEARS, DAYS_PER_YEAR } from '../engine/war.js';
 import { MOVES } from '../engine/moves.js';
-import { cleanMap, cleanName, MAX_NAME, packWar, unpackWar, packChampion, unpackChampion, dailyWar, packGenes, unpackGenes } from '../engine/challenge.js';
+import { cleanMap, cleanName, MAX_NAME, packWar, unpackWar, packChampion, unpackChampion, dailyWar, packGenes, unpackGenes, sameGenes } from '../engine/challenge.js';
 
 const $ = (id) => document.getElementById(id);
 const all = (selector) => [...document.querySelectorAll(selector)];
@@ -395,10 +395,11 @@ function showBrain(fresh) {
   $('brain-name').textContent = `${TERRAIN_NAMES[brain.terrain][0].toUpperCase()}${TERRAIN_NAMES[brain.terrain].slice(1)} tile near ${brain.near}`;
   $('brain-order').textContent = describe(brain, thought, turned);
   const old = decide(brain, brain.ancestor);
-  $('brain-facts').textContent = `Family ${brain.family}, which began in year ${brain.familyBorn}. This brain is ${brain.copies} ${brain.copies === 1 ? 'copy' : 'copies'} away from its year 0 ancestor. Supply here is ${Math.round(brain.supply * 100)}%.`;
+  const grown = grownCells(brain.genes);
+  $('brain-facts').textContent = `Family ${brain.family}, which began in year ${brain.familyBorn}. This brain is ${brain.copies} ${brain.copies === 1 ? 'copy' : 'copies'} away from its year 0 ancestor${grown ? ` and has grown ${grown} new ${grown === 1 ? 'cell' : 'cells'}` : ''}. Supply here is ${Math.round(brain.supply * 100)}%.`;
 
-  const links = brain.genes.reduce((n, w, i) => n + (w !== 0 || brain.ancestor[i] !== 0 ? 1 : 0), 0);
-  const gap = brainDistance(brain.genes, 0, brain.ancestor, 0, links);
+  const links = brain.genes.slice(0, GENES).reduce((n, w, i) => n + (w !== 0 || brain.ancestor[i] !== 0 ? 1 : 0), 0);
+  const gap = brainDistance(brain.genes, 0, brain.ancestor, 0, links, grown, grownCells(brain.ancestor));
   $('brain-change').textContent = brain.copies === 0
     ? 'This brain has never been copied, so it is still exactly as the seed made it.'
     : `Its links have typically moved by ${gap.toFixed(2)}. In the same place today, its ancestor would ${old.best === thought.best ? 'choose the same direction.' : old.best < 0 ? 'stay where it is.' : `go ${wayName(old.best, turned)} instead.`}`;
@@ -610,7 +611,7 @@ function openSetup(page) {
   if (!$('setup').open) {
     rows = state.setup.daily ? [{ name: 'Troy', champion: -1 }, { name: 'Mycenae', champion: -1 }] : state.setup.seeds.map((name, side) => {
       const saved = state.setup.champions[side];
-      return { name, champion: saved ? champions.findIndex((c) => c.genes.every((g, i) => g === saved.genes[i])) : -1 };
+      return { name, champion: saved ? champions.findIndex((c) => sameGenes(c.genes, saved.genes)) : -1 };
     });
     $('map-number').value = state.setup.daily ? 1 : state.setup.mapNumber;
     $('page-war').elements.years.value = state.setup.years;
@@ -683,7 +684,7 @@ function saveChampions() {
 }
 
 function addChampion(champion) {
-  if (champions.some((c) => c.genes.every((g, i) => g === champion.genes[i]))) return false;
+  if (champions.some((c) => sameGenes(c.genes, champion.genes))) return false;
   let name = champion.name;
   for (let i = 2; champions.some((c) => c.name === name); i++) name = `${champion.name.slice(0, MAX_NAME - 4)} ${i}`;
   champions.unshift({ ...champion, name });

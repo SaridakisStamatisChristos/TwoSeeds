@@ -22,6 +22,7 @@ export class Chronicle {
     this.years = [];
     this.lastTold = new Map();
     this.cityOwner = war.map.cities.map((c) => war.owner[c]);
+    this.cellsTold = war.seeds.map(() => 0);
     this.cityFlips = war.map.cities.map(() => 0);
     this.leader = war.seeds.map(() => 0);
     this.habits = war.seeds.map(() => null);
@@ -103,7 +104,7 @@ export class Chronicle {
         bless: `The leader of ${name} blesses a brain near ${near}, and its neighbours learn from it.`,
       }[kind] ?? `The leader of ${name} uses ${MOVES[kind].name}.`);
     }
-    if (war.day === RUIN_FROM * DAYS_PER_YEAR && war.winner === null) this.tell('event', -1, -1, 'Three centuries of war. Forts, hills and walls everywhere begin to crumble, and from now on attackers have the advantage.');
+    if (!war.years && war.day === RUIN_FROM * DAYS_PER_YEAR && war.winner === null) this.tell('event', -1, -1, 'Three centuries of war. Forts, hills and walls everywhere begin to crumble, and from now on attackers have the advantage.');
     const event = war.happened;
     if (event) {
       this.tell('event', event.side, event.tile, {
@@ -202,6 +203,12 @@ export class Chronicle {
         const tile = war.map.tiles.find((t) => war.owner[t] === side && war.supply[t] === 0);
         this.tell('cutoff', side, tile, `${now.cutOff[side]} tiles of ${this.name(side)} near ${this.cityNear(tile)} are surrounded and starving.`);
       }
+      const cells = Math.floor(now.grown[side]);
+      if (cells > this.cellsTold[side]) {
+        this.cellsTold[side] = cells;
+        const size = war.traits[side].hidden;
+        this.tell('cells', side, -1, `The brains of ${this.name(side)} are growing: on average ${cells} new ${cells === 1 ? 'cell' : 'cells'} each, on top of the ${size} they started with.`);
+      }
       this.watchFamilies(side);
     });
     for (const gains of this.gains) for (let i = 0; i < gains.length; i++) gains[i] *= 0.85;
@@ -287,7 +294,7 @@ export class Chronicle {
   record() {
     const { war } = this;
     const zero = () => war.seeds.map(() => 0);
-    const troops = zero(), cutOff = zero(), depth = zero();
+    const troops = zero(), cutOff = zero(), depth = zero(), grown = zero();
     let battles = 0, wild = 0;
     for (const t of war.map.tiles) {
       battles += war.fought[t];
@@ -295,11 +302,13 @@ export class Chronicle {
       if (side < 0) { wild++; continue; }
       troops[side] += war.troops[t];
       depth[side] += war.copies[t];
+      grown[side] += war.grown[t];
       if (war.supply[t] === 0) cutOff[side]++;
     }
     this.years.push({
       year: war.year, land: [...war.land], wild, troops, cutOff, battles,
       copies: depth.map((d, side) => (war.land[side] ? d / war.land[side] : 0)),
+      grown: grown.map((g, side) => (war.land[side] ? g / war.land[side] : 0)),
       topFamily: war.seeds.map(() => null), attack: zero(),
     });
   }
@@ -334,7 +343,7 @@ export function logAsText(seeds, mapNumber, entries, years = null) {
   const lines = [`Two Seeds: ${seeds.join(' against ')}, map ${mapNumber}`, ''];
   for (const e of entries) lines.push(`Year ${String(e.year).padStart(3)}  ${e.text}`);
   if (years) {
-    const keys = [['land', 0], ['troops', 0], ['cutOff', 0], ['copies', 1], ['attack', 3]];
+    const keys = [['land', 0], ['troops', 0], ['cutOff', 0], ['copies', 1], ['grown', 2], ['attack', 3]];
     lines.push('', ['year', ...keys.flatMap(([k]) => seeds.map((_, i) => `${k}_${i + 1}`)), 'wild', 'battles'].join(','));
     for (const y of years) lines.push([y.year, ...keys.flatMap(([k, digits]) => y[k].map((v) => v.toFixed(digits))), y.wild, y.battles].join(','));
   }

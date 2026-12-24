@@ -122,6 +122,25 @@ try {
     assert.match(page.url(), /years=0&end=\d+/);
     assert.match(await text(page, '#entries'), /called off/);
   });
+  await check('a long war grows brains, and a grown brain can be opened', async () => {
+    await newWar(page, ['iron', 'silk'], { years: 1000 });
+    await page.click('[data-speed=fast]');
+    await page.waitForFunction(() => /are growing: on average/.test(document.querySelector('#entries').textContent), null, { timeout: 240000 });
+    await page.click('#play');
+    let grown = 0;
+    for (let i = 0; i < 40 && !grown; i++) { // most tiles have grown a cell by now, but not all
+      const box = await page.locator('#map').boundingBox();
+      await page.mouse.click(box.x + box.width * (0.25 + (i % 8) * 0.07), box.y + box.height * (0.3 + Math.floor(i / 8) * 0.1));
+      await page.waitForTimeout(250);
+      if (!await page.isVisible('#inside')) continue;
+      await page.waitForSelector('#network line');
+      grown = await page.locator('#network .fresh').count();
+      if (grown) assert.match(await text(page, '#brain-facts'), /has grown \d+ new cell/);
+      if (process.env.SHOT && grown) await page.screenshot({ path: process.env.SHOT });
+      await page.click('#inside [data-close]');
+    }
+    assert.ok(grown > 0);
+  });
   await check('a four-sided war can be fought to the end', async () => {
     await newWar(page, ['1', '2', '3', '4']);
     await page.waitForFunction(() => document.querySelectorAll('#shares .name').length === 4);

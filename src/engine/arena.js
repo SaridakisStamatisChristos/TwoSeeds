@@ -7,7 +7,7 @@
  */
 import { War, DAYS_PER_YEAR } from './war.js';
 import { hash, hashText } from './random.js';
-import { GENES, founderBrain } from './brain.js';
+import { founderBrain } from './brain.js';
 
 export const DUELS = 20;
 const DUEL_DAYS = 250;
@@ -16,7 +16,7 @@ const DUEL_DAYS = 250;
 export function sampleBrains(war, side, amount = 32) {
   const mine = war.map.tiles.filter((t) => war.owner[t] === side)
     .sort((a, b) => hash(war.map.key[a], war.day, 41) - hash(war.map.key[b], war.day, 41));
-  return Array.from(mine.slice(0, amount), (t) => war.genes.slice(t * GENES, (t + 1) * GENES));
+  return Array.from(mine.slice(0, amount), (t) => war.brainAt(t));
 }
 
 /** The untrained brains a seed starts with, even when the side was started from a champion. */

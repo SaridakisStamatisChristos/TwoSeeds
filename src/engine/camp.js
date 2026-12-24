@@ -9,7 +9,6 @@
  */
 import { hash, chance } from './random.js';
 import { War } from './war.js';
-import { GENES } from './brain.js';
 
 const CAMP_EVERY = 25;                 // years
 const NEWCOMERS = 3, PARTNERS = 3;
@@ -42,7 +41,7 @@ export class Camp {
 
   open(side) {
     const { war, winners } = this;
-    const { map, merit, family, genes, owner } = war;
+    const { map, merit, family, owner } = war;
     // The most useful brain from each of the most useful families.
     const best = new Map();
     for (const t of map.tiles) {
@@ -51,7 +50,7 @@ export class Camp {
       if (other === undefined || merit[t] > merit[other] || (merit[t] === merit[other] && map.key[t] > map.key[other])) best.set(family[t], t);
     }
     const chosen = [...best.values()].sort((a, b) => merit[b] - merit[a] || map.key[b] - map.key[a]).slice(0, NEWCOMERS);
-    const candidates = chosen.map((t) => genes.slice(t * GENES, (t + 1) * GENES));
+    const candidates = chosen.map((t) => war.brainAt(t));
 
     const own = winners[side], partners = [];
     if (own.length) candidates.push(own[own.length - 1]);

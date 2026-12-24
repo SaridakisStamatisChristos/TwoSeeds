@@ -56,6 +56,14 @@ export const MAX_HIDDEN = 12;
 export const OUT_START = IN * MAX_HIDDEN;
 export const GENES = OUT_START + (MAX_HIDDEN + 1) * OUT;
 
+/**
+ * In wars longer than 300 years brains can grow. Each new cell is stored after
+ * the original weights: its links from every input, then to every output.
+ */
+export const CELL_GENES = IN + OUT;
+export const MAX_GROWN = 20;
+export const grownCells = (genes) => (genes.length - GENES) / CELL_GENES;
+
 /** Squash any number to between -1 and 1. Exact on every device, unlike tanh. */
 export const squash = (x) => x / (1 + (x < 0 ? -x : x));
 
@@ -96,13 +104,64 @@ export function founderBrain(seed, traits, index) {
   return genes;
 }
 
-/** The small mistakes made while copying a brain. This is where new ideas come from. */
-export function mutateBrain(genes, at, traits, randomSeed) {
+/**
+ * The small mistakes made while copying a brain. This is where new ideas come from.
+ */
+export function mutateBrain(genes, at, traits, randomSeed, grown = 0) {
   const s = new Stream(randomSeed);
   for (let g = 0; g < GENES; g++) {
     if (traits.wired[g] && s.next() < traits.mutationRate) genes[at + g] += s.bell() * traits.mutationSize;
   }
+  for (let g = GENES; g < GENES + grown * CELL_GENES; g++) {
+    if (s.next() < traits.mutationRate) genes[at + g] += s.bell() * traits.mutationSize;
+  }
 }
+
+const DIVIDE = 0.04, DIE = 0.012; // chance per copy
+
+/**
+ * Now and then a copied brain gains or loses a cell. A cell divides into two
+ * that each do half its work, so the brain behaves the same at first but has
+ * room to specialise. The grown cell that matters least can also die.
+ * Returns the new number of grown cells.
+ */
+export function growBrain(genes, at, hidden, grown, randomSeed) {
+  const s = new Stream(randomSeed);
+  const chance = s.next();
+  const start = (e) => at + GENES + e * CELL_GENES;
+  if (chance < DIVIDE && grown < MAX_GROWN) {
+    const cell = s.int(hidden + grown), fresh = start(grown);
+    if (cell < hidden) {
+      for (let i = 0; i < IN; i++) genes[fresh + i] = genes[at + cell * IN + i];
+      for (let o = 0; o < OUT; o++) {
+        const g = at + OUT_START + o * (MAX_HIDDEN + 1) + cell;
+        genes[g] /= 2;
+        genes[fresh + IN + o] = genes[g];
+      }
+    } else {
+      const old = start(cell - hidden);
+      for (let o = 0; o < OUT; o++) genes[old + IN + o] /= 2;
+      genes.copyWithin(fresh, old, old + CELL_GENES);
+    }
+    return grown + 1;
+  }
+  if (chance > 1 - DIE && grown) {
+    let least = 0, low = Infinity;
+    for (let e = 0; e < grown; e++) {
+      let sum = 0;
+      for (let o = 0; o < OUT; o++) sum += Math.abs(genes[start(e) + IN + o]);
+      if (sum < low) { low = sum; least = e; }
+    }
+    genes.copyWithin(start(least), start(grown - 1), start(grown));
+    genes.fill(0, start(grown - 1), start(grown));
+    return grown - 1;
+  }
+  return grown;
+}
+
+/** The weights of cell h, whether original or grown. */
+export const inLink = (genes, hidden, h, i) => genes[h < hidden ? h * IN + i : GENES + (h - hidden) * CELL_GENES + i];
+export const outLink = (genes, hidden, h, o) => genes[h < hidden ? OUT_START + o * (MAX_HIDDEN + 1) + h : GENES + (h - hidden) * CELL_GENES + IN + o];
 
 /**
  * One complete thought, step by step. `looks` holds the 18 inputs for each
@@ -110,37 +169,42 @@ export function mutateBrain(genes, at, traits, randomSeed) {
  * in War.decide(); a test checks that both always agree.
  */
 export function think(genes, hidden, looks) {
+  const total = hidden + grownCells(genes);
   const output = (o, cells) => {
-    const start = OUT_START + o * (MAX_HIDDEN + 1);
-    let sum = genes[start + MAX_HIDDEN];
-    for (let h = 0; h < hidden; h++) sum += genes[start + h] * cells[h];
+    let sum = genes[OUT_START + o * (MAX_HIDDEN + 1) + MAX_HIDDEN];
+    for (let h = 0; h < total; h++) sum += outLink(genes, hidden, h, o) * cells[h];
     return sum;
   };
-  const mean = new Array(hidden).fill(0);
+  const mean = new Array(total).fill(0);
   let seen = 0;
   const wishes = looks.map((inputs) => {
     if (!inputs) return null;
     const cells = [];
-    for (let h = 0; h < hidden; h++) {
+    for (let h = 0; h < total; h++) {
       let sum = 0;
-      for (let i = 0; i < IN; i++) sum += genes[h * IN + i] * inputs[i];
+      for (let i = 0; i < IN; i++) sum += inLink(genes, hidden, h, i) * inputs[i];
       cells.push(squash(sum));
       mean[h] += cells[h];
     }
     seen++;
     return { cells, go: output(0, cells), share: 0.5 + 0.45 * squash(output(1, cells)) };
   });
-  for (let h = 0; h < hidden; h++) mean[h] /= Math.max(1, seen);
+  for (let h = 0; h < total; h++) mean[h] /= Math.max(1, seen);
   const kinds = [0, output(3, mean), output(4, mean), output(5, mean)];
   return { wishes, mean, signal: squash(output(2, mean)), kinds, role: kinds.indexOf(Math.max(...kinds)) };
 }
 
 /** How different two brains are: the typical gap between matching weights. */
-export function brainDistance(a, aAt, b, bAt, links) {
+export function brainDistance(a, aAt, b, bAt, links, aGrown = 0, bGrown = 0) {
   let sum = 0;
+  const most = Math.max(aGrown, bGrown);
   for (let g = 0; g < GENES; g++) {
     const gap = a[aAt + g] - b[bAt + g];
     sum += gap * gap;
   }
-  return Math.sqrt(sum / links);
+  for (let g = 0; g < most * CELL_GENES; g++) {
+    const gap = (g < aGrown * CELL_GENES ? a[aAt + GENES + g] : 0) - (g < bGrown * CELL_GENES ? b[bAt + GENES + g] : 0);
+    sum += gap * gap;
+  }
+  return Math.sqrt(sum / (links + most * CELL_GENES));
 }
