@@ -56,6 +56,9 @@ function startWar(setup) {
     round: state.round + 1, playing: true, over: null, map: null, film: [], rows: [], entries: [], live: null, liveYear: 0,
     winter: false, past: null, brain: null, bank: null, move: null, moveLog: [...moves],
   });
+  showScore.last = '';
+  $('shares').replaceChildren();
+  $('when').textContent = '';
   $('entries').replaceChildren();
   $('rows').replaceChildren();
   $('result').hidden = true;

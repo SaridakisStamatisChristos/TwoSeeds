@@ -112,7 +112,7 @@ try {
   });
   await check('a four-sided war can be fought to the end', async () => {
     await newWar(page, ['1', '2', '3', '4']);
-    assert.equal(await page.locator('#shares .name').count(), 4);
+    await page.waitForFunction(() => document.querySelectorAll('#shares .name').length === 4);
     await page.click('[data-speed=fast]');
     await page.waitForSelector('#result:not([hidden])', { timeout: 240000 });
     assert.match(await text(page, '#result-text'), /wins in year \d+/);
