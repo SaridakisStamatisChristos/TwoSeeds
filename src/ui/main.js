@@ -447,7 +447,7 @@ function press(group, key, value) {
 
 function connectControls() {
   $('sound').onclick = () => $('sound').setAttribute('aria-pressed', sound.toggle());
-  $('new-war').onclick = () => openSetup('war');
+  $('new-war').onclick = $('rivals').onclick = () => openSetup('war');
   $('next-map').onclick = () => {
     if (state.setup.daily) return openSetup('daily');
     startWar({ ...state.setup, mapNumber: cleanMap(state.setup.mapNumber + 1), moves: [] });
@@ -722,7 +722,7 @@ function connectSetup() {
     const fresh = addChampion({ name: state.setup.seeds[side], seed: state.setup.champions[side]?.seed ?? state.setup.seeds[side], genes });
     $('keep-champion').disabled = true;
     $('keep-champion').textContent = 'Champion kept';
-    note(fresh ? 'Kept. Find it under New war, Champions.' : 'You already have this champion.');
+    note(fresh ? 'Kept. Find it under Choose seeds, Champions.' : 'You already have this champion.');
   };
 }
 
@@ -815,5 +815,8 @@ try {
   $('map-message').hidden = false;
 }
 document.fonts?.load('700 16px "Sofia Sans Extra Condensed"');
-if (!(location.hash.length > 1 && openLink(location.hash.slice(1))) && !openLink(store.get('last', ''))) startWar(state.setup);
+if (!(location.hash.length > 1 && openLink(location.hash.slice(1))) && !openLink(store.get('last', ''))) {
+  startWar(state.setup);
+  openSetup('war'); // a first visit begins with the seeds
+}
 requestAnimationFrame(loop);

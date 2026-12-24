@@ -159,6 +159,16 @@ try {
     assert.match(await text(page, '#daily-tries'), /Oak/);
     await page.click('#setup [data-close]');
   });
+  await check('a first visit starts by asking for seeds, and the names open it again', async () => {
+    const fresh = await open({ viewport: { width: 390, height: 844 }, hasTouch: true });
+    await fresh.waitForSelector('#seed-0');
+    await fresh.fill('#seed-0', 'Olive');
+    await fresh.click('#page-war .main');
+    await fresh.waitForFunction(() => document.querySelector('#rivals').textContent.startsWith('Olive against'));
+    await fresh.click('#rivals');
+    assert.equal(await fresh.inputValue('#seed-0'), 'Olive');
+    await fresh.context().close();
+  });
   await check('phone screens fit without sideways scrolling', async () => {
     for (const [width, height] of [[360, 640], [390, 844], [844, 390]]) {
       const phone = await open({ viewport: { width, height }, hasTouch: true }, `${home}#s=Constantinople&s=Alexandria&s=Thessaloniki&s=Mycenae&map=1&lead=0`);
