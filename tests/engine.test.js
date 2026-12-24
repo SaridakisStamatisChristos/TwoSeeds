@@ -201,6 +201,15 @@ test('the length only matters at the end, and it travels in the link', () => {
   assert.equal(unpackWar('s=a&s=b&years=77&end=5').years, 300);
 });
 
+test('a 1,000-year war has no siege guns, and is the same as a normal war until they arrive', () => {
+  const setup = { seeds: ['north', 'south'], camps: false };
+  const normal = new War(setup), natural = new War({ ...setup, years: 1000 });
+  while (normal.year < 90) { normal.step(); natural.step(); }
+  assert.equal(normal.fingerprint(), natural.fingerprint());
+  while (normal.year < 95) { normal.step(); natural.step(); }
+  assert.notEqual(normal.fingerprint(), natural.fingerprint());
+});
+
 test('a dividing cell changes nothing at first, and brains stay within their limits', () => {
   const seed = hashText('Rome'), { hidden } = traitsFromSeed(seed);
   const war = run({ seeds: ['Rome', 'Carthage'] }, 50);

@@ -23,6 +23,7 @@ export const DAYS_PER_YEAR = 10;
 /** How long a war can last, in years. 0 means until one side wins. */
 export const LENGTHS = [300, 1000, 0];
 export const WAR_YEARS = LENGTHS[0];
+const NATURAL = LENGTHS[1];
 
 const FOUNDERS = 8;             // random brains each seed starts with
 const FAMILY_GAP = 0.6;         // this different from its founder = a new family
@@ -451,7 +452,8 @@ export class War {
     fought.fill(0);
     this.captures.length = 0;
     const walls = 1 + WALLS * Math.max(0, 1 - this.day / DAYS_PER_YEAR / WALLS_GONE);
-    let guns = 1 - GUNS * Math.min(1, Math.max(0, (this.day / DAYS_PER_YEAR - GUNS_FROM) / GUNS_GROW));
+    // A 1,000-year war has no guns: it shows what evolution does when nothing forces an ending.
+    let guns = this.years === NATURAL ? 1 : 1 - GUNS * Math.min(1, Math.max(0, (this.day / DAYS_PER_YEAR - GUNS_FROM) / GUNS_GROW));
     // Wars without a limit only: past year 300 defences keep crumbling, so a deadlock cannot last forever.
     if (!this.years) guns *= 1 - RUIN * Math.min(1, Math.max(0, (this.day / DAYS_PER_YEAR - RUIN_FROM) / RUIN_GROW));
     for (const t of tiles) {

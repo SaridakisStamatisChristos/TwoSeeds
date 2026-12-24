@@ -9,7 +9,7 @@ Type two, three or four seeds. Each one grows an army of real neural networks th
 ## What you can do
 
 - **Watch** two to four seeds fight over a map that is exactly fair to all of them.
-- **Choose the length:** 300 years, 1,000 years, or until one side wins.
+- **Choose the length:** 300 years, 1,000 years without siege guns, or until one side wins.
 - **Lead** a side. Every 20 years you get one move: a fort, a road, supplies or a blessing. You never command soldiers.
 - **Read the war log.** Every line comes from something that was counted. Select one to replay that moment.
 - **Look inside** any tile: its network, its year 0 ancestor, the rules, and the code that is running.
@@ -119,7 +119,8 @@ They check, among other things, that a war replays exactly in Chromium, Firefox 
 
 - A seed that wins on one map is not better in general.
 - 9 of 14 measured wars ended in conquest, between years 70 and 274. The others ran to year 300, some of them nearly even.
-- With no limit, and slightly weaker siege guns than now, 7 of 8 measured wars ended in conquest, between years 165 and 954. One was still undecided in year 1124, when the measurement stopped. After year 300 every defence slowly crumbles in these wars, to break deadlocks, but an endless war is still possible, so there is an **End war** button. A 1,000-year war is left alone and can end nearly even.
+- With no limit, and slightly weaker siege guns than now, 7 of 8 measured wars ended in conquest, between years 165 and 954. One was still undecided in year 1124, when the measurement stopped. After year 300 every defence slowly crumbles in these wars, to break deadlocks, but an endless war is still possible, so there is an **End war** button.
+- Siege guns are a rule written by hand to help wars end: from year 90 they weaken every defence, equally for all sides, and that favours attackers. A 1,000-year war has none. Without them, 7 of 12 measured wars still ended in conquest, between years 76 and 777, and 5 were still undecided in year 1000. The guns can change who wins: Rome beats Carthage on map 1 in year 180 with them, while Carthage is slightly ahead after 1,000 years without them.
 - "Fast" depends on your device, because it runs as many days as the processor allows.
 - Links from version 1 still open the same seeds and map number, but the rules changed, so the war is a different one.
 
