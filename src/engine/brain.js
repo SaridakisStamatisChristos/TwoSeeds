@@ -2,10 +2,12 @@
  * The brain: one small neural network on every tile.
  *
  * Each day a tile looks at its six neighbours one at a time. For each look the
- * network gets 15 numbers and answers with three: how much it wants to go
- * there, how many troops it would send, and a signal its friends can read
- * tomorrow. The tile acts on its strongest wish, or stays put if every wish is
- * below zero.
+ * network gets 18 numbers and answers how much it wants to go there and how
+ * many troops it would send. The tile acts on its strongest wish, or stays put
+ * if every wish is below zero.
+ *
+ * Averaged over all its looks, the same network also decides what to say to
+ * its friends (a signal they read tomorrow) and what kind of unit to be.
  *
  * Nobody wrote the tactics. The weights start random and only evolution
  * changes them.
@@ -16,30 +18,43 @@ export const INPUTS = [
   { name: 'always on', about: 'a constant, so the brain can have habits' },
   { name: 'my troops', about: 'how strong this tile is' },
   { name: 'my supply', about: 'how well food and orders reach this tile' },
-  { name: 'front is near', about: 'how close this tile is to the enemy' },
+  { name: 'front is near', about: 'how close this tile is to land it could capture' },
   { name: 'my last signal', about: 'its own message from yesterday: a tiny memory' },
-  { name: 'enemy there', about: 'whether that neighbour is an enemy' },
+  { name: 'hard times', about: 'whether there is winter, or plague on this tile' },
+  { name: 'rival there', about: 'whether that neighbour belongs to a rival' },
+  { name: 'wild land there', about: 'whether nobody owns that neighbour' },
   { name: 'friend troops', about: 'troops on that tile, if friendly' },
-  { name: 'enemy troops', about: 'troops on that tile, if hostile' },
+  { name: 'their troops', about: 'troops on that tile, if not friendly' },
   { name: 'we outnumber', about: 'my troops compared with theirs' },
   { name: 'hard ground', about: 'how well that ground protects a defender' },
   { name: 'their supply', about: 'how well supplied that tile is' },
-  { name: 'toward front', about: 'whether that friend is closer to the enemy' },
-  { name: 'our grip on it', about: 'how many of our tiles touch it (for a friend: how few enemies do)' },
+  { name: 'toward front', about: 'whether that friend is closer to the front' },
+  { name: 'our grip on it', about: 'how many of our tiles touch it (for a friend: how few others do)' },
   { name: 'friend signal', about: 'the message that friend sent yesterday' },
-  { name: 'toward enemy land', about: 'whether that way leads to the enemy homeland' },
+  { name: 'toward middle', about: 'whether that way leads to the middle of the map' },
+  { name: 'seen behind it', about: 'troops waiting behind that tile. Only scouts can see this' },
 ];
-export const OUTPUTS = ['go', 'how many', 'signal'];
 
-/** Inputs 0-4 describe the tile itself; the rest describe the neighbour. */
-export const SELF_INPUTS = 5;
+export const OUTPUTS = ['go', 'how many', 'signal', 'be a wall', 'be a raider', 'be a scout'];
+
+/** What a tile can be. Line troops are the default when no other wish is above zero. */
+export const LINE = 0, WALL = 1, RAIDER = 2, SCOUT = 3;
+export const ROLES = [
+  { name: 'line troops', attack: 1, defend: 1, wild: 1 },
+  { name: 'wall', attack: 0.5, defend: 1.45, wild: 0.5 },
+  { name: 'raiders', attack: 1.35, defend: 0.65, wild: 1 },
+  { name: 'scouts', attack: 0.85, defend: 0.8, wild: 1.6 },
+];
+
+/** The first inputs describe the tile itself; the rest describe the neighbour. */
+export const SELF_INPUTS = 6;
 export const IN = INPUTS.length;
 export const OUT = OUTPUTS.length;
 export const MAX_HIDDEN = 12;
 
 /** Weights per brain: every input to every hidden cell, then hidden cells and a bias to every output. */
-export const GENES = IN * MAX_HIDDEN + (MAX_HIDDEN + 1) * OUT;
 export const OUT_START = IN * MAX_HIDDEN;
+export const GENES = OUT_START + (MAX_HIDDEN + 1) * OUT;
 
 /** Squash any number to between -1 and 1. Exact on every device, unlike tanh. */
 export const squash = (x) => x / (1 + (x < 0 ? -x : x));
@@ -60,7 +75,6 @@ export function traitsFromSeed(seed) {
   }
   return {
     hidden,
-    density,
     wired,
     links: wired.reduce((a, b) => a + b, 0),
     /** Share of weights changed when a brain is copied, and by how much. */
@@ -91,24 +105,34 @@ export function mutateBrain(genes, at, traits, randomSeed) {
 }
 
 /**
- * One complete thought, step by step: 15 numbers in, 3 numbers out.
- * The war uses a faster, unrolled version of this in War.decide(); a test
- * checks that both always agree.
+ * One complete thought, step by step. `looks` holds the 18 inputs for each
+ * direction, or null for sea. The war uses a faster, unrolled version of this
+ * in War.decide(); a test checks that both always agree.
  */
-export function think(genes, at, hidden, inputs) {
-  const cells = [];
-  for (let h = 0; h < hidden; h++) {
-    let sum = 0;
-    for (let i = 0; i < IN; i++) sum += genes[at + h * IN + i] * inputs[i];
-    cells.push(squash(sum));
-  }
-  const outputs = OUTPUTS.map((_, o) => {
-    const start = at + OUT_START + o * (MAX_HIDDEN + 1);
+export function think(genes, hidden, looks) {
+  const output = (o, cells) => {
+    const start = OUT_START + o * (MAX_HIDDEN + 1);
     let sum = genes[start + MAX_HIDDEN];
     for (let h = 0; h < hidden; h++) sum += genes[start + h] * cells[h];
     return sum;
+  };
+  const mean = new Array(hidden).fill(0);
+  let seen = 0;
+  const wishes = looks.map((inputs) => {
+    if (!inputs) return null;
+    const cells = [];
+    for (let h = 0; h < hidden; h++) {
+      let sum = 0;
+      for (let i = 0; i < IN; i++) sum += genes[h * IN + i] * inputs[i];
+      cells.push(squash(sum));
+      mean[h] += cells[h];
+    }
+    seen++;
+    return { cells, go: output(0, cells), share: 0.5 + 0.45 * squash(output(1, cells)) };
   });
-  return { cells, go: outputs[0], share: 0.5 + 0.45 * squash(outputs[1]), signal: squash(outputs[2]) };
+  for (let h = 0; h < hidden; h++) mean[h] /= Math.max(1, seen);
+  const kinds = [0, output(3, mean), output(4, mean), output(5, mean)];
+  return { wishes, mean, signal: squash(output(2, mean)), kinds, role: kinds.indexOf(Math.max(...kinds)) };
 }
 
 /** How different two brains are: the typical gap between matching weights. */

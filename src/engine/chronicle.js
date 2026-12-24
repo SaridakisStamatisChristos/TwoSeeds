@@ -6,11 +6,14 @@
  * brain was "thinking".
  */
 import { DAYS_PER_YEAR, ATTACK, HELP } from './war.js';
+import { ROLES } from './brain.js';
+import { MOVES } from './moves.js';
 
 const percent = (x) => `${Math.round(x * 100)}%`;
-const FAMILY_LEADS = 0.3;    // a family must hold this much of its side to be news
+const FAMILY_LEADS = 0.3;     // a family must hold this much of its side to be news
 const BEHAVIOUR_SHIFT = 0.08; // and must behave at least this differently to be compared
 const SIDE_SHIFT = 0.15;      // a whole side changing its habits this much is news too
+const ROLE_SHIFT = 0.2;       // the same for the units it fields at the front
 
 export class Chronicle {
   constructor(war) {
@@ -18,15 +21,15 @@ export class Chronicle {
     this.entries = [];
     this.years = [];
     this.lastTold = new Map();
-    this.capitals = [...war.capitals];
     this.cityOwner = war.map.cities.map((c) => war.owner[c]);
     this.cityFlips = war.map.cities.map(() => 0);
-    this.leader = [0, 0];
-    this.habits = [null, null];
-    this.sideHabits = [null, null];
+    this.leader = war.seeds.map(() => 0);
+    this.habits = war.seeds.map(() => null);
+    this.sideHabits = war.seeds.map(() => null);
+    this.low = war.seeds.map(() => null);
     this.ahead = -1;
-    this.low = [null, null];
-    this.gains = [0, 1].map(() => new Float64Array(war.map.cities.length));
+    this.settled = false;
+    this.gains = war.seeds.map(() => new Float64Array(war.map.cities.length));
     this.fresh = new Map();
     this.nearestCity = this.measureCities();
     this.record();
@@ -36,6 +39,7 @@ export class Chronicle {
   name(side) { return this.war.seeds[side]; }
   familyName(id) { const f = this.war.families[id]; return `${this.name(f.side)} #${f.number}`; }
   cityNear(tile) { return this.war.map.names[this.nearestCity[tile]]; }
+  cityName(tile) { return this.war.map.names[this.war.map.cities.indexOf(tile)]; }
 
   measureCities() {
     const { cities, width, count } = this.war.map;
@@ -64,13 +68,15 @@ export class Chronicle {
   }
 
   introduce() {
-    for (const side of [0, 1]) {
+    this.war.seeds.forEach((name, side) => {
       const t = this.war.traits[side];
       const pace = t.mutationRate * t.mutationSize;
       const style = pace > 0.045 ? 'changes fast' : pace > 0.022 ? 'changes steadily' : 'changes slowly';
-      this.tell('start', side, this.war.capitals[side],
-        `${this.name(side)} begins at ${this.cityNear(this.war.capitals[side])}. Each brain has ${t.hidden} hidden cells and ${t.links} links, and ${style} when copied.`);
-    }
+      const champion = this.war.champions[side];
+      this.tell('start', side, this.war.capitals[side], champion
+        ? `${name} is a champion raised from the seed ${champion.seed}. It begins at ${this.cityNear(this.war.capitals[side])} with a brain that already won a war.`
+        : `${name} begins at ${this.cityNear(this.war.capitals[side])}. Each brain has ${t.hidden} hidden cells and ${t.links} links, and ${style} when copied.`);
+    });
   }
 
   /** Call once after every war.step(). */
@@ -78,22 +84,48 @@ export class Chronicle {
     const { war } = this;
     for (let i = 0; i < war.captures.length; i += 3) {
       const tile = war.captures[i];
-      this.gains[war.owner[tile]][this.nearestCity[tile]]++;
+      if (war.owner[tile] >= 0) this.gains[war.owner[tile]][this.nearestCity[tile]]++;
     }
     if (war.day % DAYS_PER_YEAR >= DAYS_PER_YEAR / 2 || war.day % DAYS_PER_YEAR === 0) this.countHabits();
+    this.watchWorld();
     this.watchCapitals();
     if (war.day % DAYS_PER_YEAR === 0 || war.winner !== null) this.closeYear();
+  }
+
+  watchWorld() {
+    const { war } = this;
+    for (const { side, kind, tile } of war.newMoves) {
+      const near = this.cityNear(tile), name = this.name(side);
+      this.tell('move', side, tile, {
+        fort: `The leader of ${name} builds a fort near ${near}.`,
+        road: `The leader of ${name} builds a road from the capital to the land near ${near}.`,
+        supplies: `The leader of ${name} drops supplies near ${near}.`,
+        bless: `The leader of ${name} blesses a brain near ${near}, and its neighbours learn from it.`,
+      }[kind] ?? `The leader of ${name} uses ${MOVES[kind].name}.`);
+    }
+    const event = war.happened;
+    if (event) {
+      this.tell('event', event.side, event.tile, {
+        winter: 'A harsh winter begins. No new troops are raised, and supplies do not reach as far.',
+        plague: `Plague breaks out near ${event.tile >= 0 ? this.cityNear(event.tile) : 'the coast'} and in the matching places of every homeland. It travels with marching troops.`,
+        flood: `The sea floods the coast. ${event.tiles} settled tiles lose most of their troops.`,
+        rebellion: event.kind === 'rebellion' ? `Rebellion! ${event.tiles} badly supplied tiles near ${this.cityNear(event.tile)} throw out ${this.name(event.side)}.` : '',
+      }[event.kind]);
+    }
+    if (this.hadPlague && !war.plague) this.tell('event', -1, -1, `The plague ends. It killed ${war.plagueDead.toLocaleString('en')} troops.`);
+    this.hadPlague = war.plague;
   }
 
   /** How brains behave: per family and per side, over the second half of each year. */
   countHabits() {
     const { war, fresh } = this;
-    const { owner, action, sent, troops, family, order, frontDistance, map } = war;
+    const { owner, action, sent, troops, family, order, frontDistance, role, map } = war;
     for (const t of map.tiles) {
+      if (owner[t] < 0) continue;
       let f = fresh.get(family[t]);
-      if (!f) fresh.set(family[t], f = { side: owner[t], tiles: 0, front: 0, attacks: 0, helps: 0, forward: 0, force: 0, moves: 0, sample: t });
+      if (!f) fresh.set(family[t], f = { side: owner[t], tiles: 0, front: 0, attacks: 0, helps: 0, forward: 0, force: 0, moves: 0, r0: 0, r1: 0, r2: 0, r3: 0, sample: t });
       f.tiles++;
-      if (frontDistance[t] === 0) { f.front++; if (action[t] === ATTACK) f.attacks++; }
+      if (frontDistance[t] === 0) { f.front++; f[`r${role[t]}`]++; if (action[t] === ATTACK) f.attacks++; }
       if (action[t] === HELP) {
         f.helps++;
         if (frontDistance[map.near[t * 6 + order[t]]] < frontDistance[t]) f.forward++;
@@ -107,21 +139,18 @@ export class Chronicle {
       attack: f.front ? f.attacks / f.front : 0,
       forward: f.helps ? f.forward / f.helps : 0,
       force: f.moves ? f.force / f.moves : 0,
+      roles: [f.r0, f.r1, f.r2, f.r3].map((r) => (f.front ? r / f.front : 0)),
       front: f.front,
     };
   }
 
   watchCapitals() {
-    const { war } = this;
-    for (const side of [0, 1]) {
-      const now = war.capitals[side], before = this.capitals[side];
-      if (now === before) continue;
-      this.capitals[side] = now;
-      const fell = war.map.names[war.map.cities.indexOf(before)];
-      this.tell('capital', 1 - side, before, now < 0
-        ? `${this.name(1 - side)} takes ${fell}, the last city of ${this.name(side)}.`
-        : `${this.name(side)} loses its capital, ${fell}. The government flees to ${war.map.names[war.map.cities.indexOf(now)]}.`);
-      this.lastTold.set(`city${war.map.cities.indexOf(before)}`, war.year);
+    for (const { side, city, by, refuge } of this.war.fallen) {
+      const fell = this.cityName(city), taker = by >= 0 ? this.name(by) : 'Rebels';
+      this.tell('capital', by >= 0 ? by : side, city, refuge < 0
+        ? `${taker} ${by >= 0 ? 'takes' : 'take'} ${fell}, the last city of ${this.name(side)}. ${this.name(side)} is out of the war.`
+        : `${this.name(side)} loses its capital, ${fell}. The government flees to ${this.cityName(refuge)}.`);
+      this.lastTold.set(`city${this.war.map.cities.indexOf(city)}`, this.war.year);
     }
   }
 
@@ -130,40 +159,50 @@ export class Chronicle {
     const total = war.map.tiles.length;
     this.record();
     this.watchCities();
-
-    const then = this.years[Math.max(0, this.years.length - 11)];
     const now = this.years[this.years.length - 1];
-    const change = now.land[0] - then.land[0];
-    const pusher = change > 0 ? 0 : 1;
-    if (Math.abs(change) >= total * 0.02 && this.due(`push${pusher}`, 20)) {
-      const spot = this.gains[pusher].indexOf(Math.max(...this.gains[pusher]));
-      this.tell('push', pusher, war.map.cities[spot],
-        `${this.name(pusher)} pushes forward near ${war.map.names[spot]}: ${Math.abs(change)} tiles gained in 10 years.`);
+    const then = this.years[Math.max(0, this.years.length - 11)];
+
+    if (!this.settled && now.wild < total * 0.03) {
+      this.settled = true;
+      war.seeds.forEach((_, s) => this.lastTold.set(`push${s}`, war.year - 10));
+      const order = war.seeds.map((_, s) => s).sort((a, b) => now.land[b] - now.land[a]);
+      this.tell('settled', order[0], -1, `The race for wild land is over. ${order.map((s) => `${this.name(s)} has ${percent(now.land[s] / total)}`).join(', ')}.`);
+    }
+    if (this.settled) {
+      const change = now.land.map((l, s) => l - then.land[s]);
+      const pusher = change.indexOf(Math.max(...change));
+      if (change[pusher] >= total * 0.025 && this.due(`push${pusher}`, 20)) {
+        const spot = this.gains[pusher].indexOf(Math.max(...this.gains[pusher]));
+        this.tell('push', pusher, war.map.cities[spot],
+          `${this.name(pusher)} pushes forward near ${war.map.names[spot]}: ${change[pusher]} tiles gained in 10 years.`);
+      }
     }
 
-    // Who is ahead, ignoring wobbles of less than one percent.
-    const lead = (now.land[0] - now.land[1]) / total;
-    const ahead = lead > 0.02 ? 0 : lead < -0.02 ? 1 : this.ahead;
-    if (ahead !== this.ahead) {
-      if (this.ahead >= 0) this.tell('lead', ahead, war.capitals[ahead], `${this.name(ahead)} takes the lead with ${percent(now.land[ahead] / total)} of the land.`);
-      this.ahead = ahead;
+    // Who is ahead, ignoring wobbles of less than two percent.
+    const ranked = now.land.map((l, s) => [l, s]).sort((a, b) => b[0] - a[0]);
+    if (ranked[0][1] !== this.ahead && ranked[0][0] - ranked[1][0] > total * 0.02) {
+      const [land, side] = ranked[0];
+      if (this.ahead >= 0) this.tell('lead', side, war.capitals[side], `${this.name(side)} takes the lead with ${percent(land / total)} of the land.`);
+      this.ahead = side;
     }
 
-    for (const side of [0, 1]) {
-      const share = now.land[side] / total;
-      const low = this.low[side];
-      if (!low || share < low.share) this.low[side] = { share, year: war.year };
-      else if (low.share < 0.42 && share > low.share + 0.07) {
-        this.tell('comeback', side, war.capitals[side],
-          `${this.name(side)} turns the war around: from ${percent(low.share)} of the land in year ${low.year} to ${percent(share)} now.`);
-        this.low[side] = { share, year: war.year };
+    war.seeds.forEach((_, side) => {
+      if (!war.alive[side]) return;
+      const share = now.land[side] / total, low = this.low[side];
+      if (this.settled) {
+        if (!low || share < low.share) this.low[side] = { share, year: war.year };
+        else if (low.share < 0.84 / war.sides && share > low.share + 0.08) {
+          this.tell('comeback', side, war.capitals[side],
+            `${this.name(side)} turns the war around: from ${percent(low.share)} of the land in year ${low.year} to ${percent(share)} now.`);
+          this.low[side] = { share, year: war.year };
+        }
       }
       if (war.winner === null && now.cutOff[side] >= 15 && this.due(`cut${side}`, 25)) {
         const tile = war.map.tiles.find((t) => war.owner[t] === side && war.supply[t] === 0);
         this.tell('cutoff', side, tile, `${now.cutOff[side]} tiles of ${this.name(side)} near ${this.cityNear(tile)} are surrounded and starving.`);
       }
       this.watchFamilies(side);
-    }
+    });
     for (const gains of this.gains) for (let i = 0; i < gains.length; i++) gains[i] *= 0.85;
     this.fresh.clear();
 
@@ -173,12 +212,12 @@ export class Chronicle {
   watchCities() {
     const { war } = this;
     war.map.cities.forEach((c, i) => {
-      const side = war.owner[c];
-      if (side === this.cityOwner[i]) return;
+      const side = war.owner[c], before = this.cityOwner[i];
+      if (side === before) return;
       this.cityOwner[i] = side;
       this.cityFlips[i]++;
-      if (!this.due(`city${i}`, 15)) return;
-      const verb = war.map.home[c] === side ? 'wins back' : 'captures';
+      if (side < 0 || !this.due(`city${i}`, 15)) return;
+      const verb = before < 0 && war.year < 40 ? 'settles' : war.map.home[c] === side && before >= 0 ? 'wins back' : 'captures';
       const flips = this.cityFlips[i];
       this.cityFlips[i] = 0;
       this.tell('city', side, c, `${this.name(side)} ${verb} ${war.map.names[i]}.${flips > 2 ? ` The city has changed hands ${flips} times since it was last reported.` : ''}`);
@@ -187,7 +226,7 @@ export class Chronicle {
 
   watchFamilies(side) {
     let top = null, topId = 0, all = 0;
-    const sum = { front: 0, attacks: 0, helps: 0, forward: 0, moves: 0, force: 0 };
+    const sum = { front: 0, attacks: 0, helps: 0, forward: 0, moves: 0, force: 0, r0: 0, r1: 0, r2: 0, r3: 0 };
     for (const [id, f] of this.fresh) {
       if (f.side !== side) continue;
       all += f.tiles;
@@ -225,32 +264,42 @@ export class Chronicle {
     const { war } = this;
     const old = this.sideHabits[side];
     if (now.front < 100) return;
-    if (!old) { if (war.year >= 5) this.sideHabits[side] = { ...now, year: war.year }; return; }
+    if (!old) { if (war.year >= 8) this.sideHabits[side] = { ...now, year: war.year }; return; }
     const word = (gap) => (gap > 0 ? 'up' : 'down');
     const attack = now.attack - old.attack, forward = now.forward - old.forward;
-    if (Math.max(Math.abs(attack), Math.abs(forward)) < SIDE_SHIFT || !this.due(`habits${side}`, 40)) return;
-    this.tell('habit', side, -1, Math.abs(attack) >= Math.abs(forward)
-      ? `${this.name(side)} fights differently: its front tiles now attack ${percent(now.attack)} of the time, ${word(attack)} from ${percent(old.attack)} in year ${old.year}.`
-      : `${this.name(side)} moves differently: ${percent(now.forward)} of its help now goes toward the front, ${word(forward)} from ${percent(old.forward)} in year ${old.year}.`);
+    const shifts = now.roles.map((r, i) => Math.abs(r - old.roles[i]));
+    const kind = shifts.indexOf(Math.max(...shifts));
+    if (Math.max(Math.abs(attack), Math.abs(forward)) < SIDE_SHIFT && shifts[kind] < ROLE_SHIFT) return;
+    if (!this.due(`habits${side}`, 30)) return;
+    const since = `from ${'{old}'} in year ${old.year}`;
+    if (shifts[kind] >= ROLE_SHIFT) {
+      this.tell('habit', side, -1, `${this.name(side)} changes its army: ${percent(now.roles[kind])} of its front is now ${ROLES[kind].name === 'wall' ? 'walls' : ROLES[kind].name}, ${word(now.roles[kind] - old.roles[kind])} ${since.replace('{old}', percent(old.roles[kind]))}.`);
+    } else if (Math.abs(attack) >= Math.abs(forward)) {
+      this.tell('habit', side, -1, `${this.name(side)} fights differently: its front tiles now attack ${percent(now.attack)} of the time, ${word(attack)} ${since.replace('{old}', percent(old.attack))}.`);
+    } else {
+      this.tell('habit', side, -1, `${this.name(side)} moves differently: ${percent(now.forward)} of its help now goes toward the front, ${word(forward)} ${since.replace('{old}', percent(old.forward))}.`);
+    }
     this.sideHabits[side] = { ...now, year: war.year };
   }
 
   /** The numbers behind the log, one row a year. */
   record() {
     const { war } = this;
-    const troops = [0, 0], cutOff = [0, 0], depth = [0, 0];
-    let battles = 0;
+    const zero = () => war.seeds.map(() => 0);
+    const troops = zero(), cutOff = zero(), depth = zero();
+    let battles = 0, wild = 0;
     for (const t of war.map.tiles) {
+      battles += war.fought[t];
       const side = war.owner[t];
+      if (side < 0) { wild++; continue; }
       troops[side] += war.troops[t];
       depth[side] += war.copies[t];
       if (war.supply[t] === 0) cutOff[side]++;
-      battles += war.fought[t];
     }
     this.years.push({
-      year: war.year, land: [...war.land], troops, cutOff, battles,
+      year: war.year, land: [...war.land], wild, troops, cutOff, battles,
       copies: depth.map((d, side) => (war.land[side] ? d / war.land[side] : 0)),
-      topFamily: [null, null], attack: [0, 0],
+      topFamily: war.seeds.map(() => null), attack: zero(),
     });
   }
 
@@ -281,11 +330,12 @@ export class Chronicle {
 
 /** The whole log as text, optionally with every year's numbers. */
 export function logAsText(seeds, mapNumber, entries, years = null) {
-  const lines = [`Two Seeds: ${seeds[0]} against ${seeds[1]}, map ${mapNumber}`, ''];
+  const lines = [`Two Seeds: ${seeds.join(' against ')}, map ${mapNumber}`, ''];
   for (const e of entries) lines.push(`Year ${String(e.year).padStart(3)}  ${e.text}`);
   if (years) {
-    lines.push('', ['year', ...['land', 'troops', 'cut_off', 'copies', 'attack_rate'].flatMap((k) => [`${k}_a`, `${k}_b`]), 'battles'].join(','));
-    for (const y of years) lines.push([y.year, ...y.land, ...y.troops, ...y.cutOff, ...y.copies.map((c) => c.toFixed(1)), ...y.attack.map((r) => r.toFixed(3)), y.battles].join(','));
+    const keys = [['land', 0], ['troops', 0], ['cutOff', 0], ['copies', 1], ['attack', 3]];
+    lines.push('', ['year', ...keys.flatMap(([k]) => seeds.map((_, i) => `${k}_${i + 1}`)), 'wild', 'battles'].join(','));
+    for (const y of years) lines.push([y.year, ...keys.flatMap(([k, digits]) => y[k].map((v) => v.toFixed(digits))), y.wild, y.battles].join(','));
   }
   return lines.join('\n') + '\n';
 }

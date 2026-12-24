@@ -1,7 +1,7 @@
 {
   "name": "two-seeds",
-  "version": "1.0.0",
-  "description": "Two seeds grow armies of real neural networks that fight, learn and evolve while you watch.",
+  "version": "2.0.0",
+  "description": "Seeds grow armies of real neural networks that fight, learn and evolve. Watch, or lead one.",
   "private": true,
   "type": "module",
   "engines": {

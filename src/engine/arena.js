@@ -19,17 +19,18 @@ export function sampleBrains(war, side, amount = 32) {
   return Array.from(mine.slice(0, amount), (t) => war.genes.slice(t * GENES, (t + 1) * GENES));
 }
 
+/** The untrained brains a seed starts with, even when the side was started from a champion. */
 export const originalBrains = (name, traits) =>
   Array.from({ length: 8 }, (_, i) => founderBrain(hashText(name), traits, i));
 
 /** One duel between two frozen groups of brains. Returns the first group's share of the land. */
 export function duel(brainsA, traitsA, brainsB, traitsB, number) {
   const war = new War({
-    seeds: ['now', 'then'], mapNumber: 9000 + number, width: 30, height: 20,
+    seeds: ['now', 'then'], mapNumber: 9000 + number, size: [30, 20],
     evolve: false, brains: [brainsA, brainsB], traits: [traitsA, traitsB],
   });
   for (let d = 0; d < DUEL_DAYS && war.winner === null; d++) war.step();
-  return war.winner === 0 ? 1 : war.winner === 1 ? 0 : war.land[0] / (war.land[0] + war.land[1]);
+  return war.winner === 0 ? 1 : war.winner === 1 ? 0 : war.land[0] / (war.land[0] + war.land[1] || 1);
 }
 
 /**
@@ -40,7 +41,7 @@ export function duel(brainsA, traitsA, brainsB, traitsB, number) {
 export class LearningTests {
   constructor(war) {
     this.war = war;
-    this.saved = [0, 1].map((side) => ({ year: 0, brains: originalBrains(war.seeds[side], war.traits[side]) }));
+    this.saved = war.seeds.map((name, side) => ({ year: 0, brains: originalBrains(war.champions[side]?.seed ?? name, war.traits[side]) }));
     this.first = this.saved.map((s) => s.brains);
   }
 
@@ -49,7 +50,8 @@ export class LearningTests {
     const { war } = this, jobs = [];
     const { year } = war;
     if (war.day % DAYS_PER_YEAR !== 0 || war.winner !== null || !(year === 50 || (year > 0 && year % 100 === 0))) return jobs;
-    for (const side of [0, 1]) {
+    for (let side = 0; side < war.sides; side++) {
+      if (!war.alive[side]) continue;
       const brains = sampleBrains(war, side), traits = war.traits[side], last = this.saved[side];
       const rivals = [{ versus: 0, brains: this.first[side] }];
       if (last.year > 0) rivals.push({ versus: last.year, brains: last.brains });
