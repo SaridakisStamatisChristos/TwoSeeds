@@ -1,7 +1,11 @@
-# Puts the game online. Run it by hand from the Actions tab after choosing
-# Settings > Pages > Source: GitHub Actions.
+# Puts the game online whenever main changes and all its tests pass.
+# It can also be run by hand from the Actions tab.
 name: Publish game
 on:
+  workflow_run:
+    workflows: [Test]
+    types: [completed]
+    branches: [main]
   workflow_dispatch:
 permissions:
   contents: read
@@ -10,10 +14,16 @@ permissions:
 concurrency: { group: pages, cancel-in-progress: true }
 jobs:
   publish:
+    # Only real pushes to this repository's main, never a pull request from a copy.
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
     runs-on: ubuntu-latest
     environment: { name: github-pages, url: "${{ steps.site.outputs.page_url }}" }
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }} # exactly the version that was tested
       - run: mkdir site && cp -r index.html styles.css src fonts site/
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3

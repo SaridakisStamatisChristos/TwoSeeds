@@ -6,6 +6,8 @@ Type two seeds. Each one grows an army of real neural networks, and they fight o
 
 ## Play
 
+**[Play it online](https://saridakisstamatischristos.github.io/TwoSeeds/)**, or run it yourself:
+
 ```
 npm start
 ```
