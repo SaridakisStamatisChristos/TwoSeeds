@@ -44,7 +44,7 @@ test('changing seats gives the same war turned or mirrored, for 2, 3 and 4 sides
       assert.equal(a.owner[t] < 0 ? WILD : seats[a.owner[t]], b.owner[u]);
       assert.equal(a.troops[t], b.troops[u]);
       assert.equal(a.role[t], b.role[u]);
-      if (a.owner[t] >= 0) for (let g = 0; g < GENES; g += 5) assert.equal(a.genes[t * GENES + g], b.genes[u * GENES + g]);
+      if (a.owner[t] >= 0) assert.deepEqual(a.brainAt(t), b.brainAt(u));
     }
     assert.deepEqual(a.map.names.toSorted(), b.map.names.toSorted());
   }
@@ -77,7 +77,7 @@ test('the fast brain in the war agrees with the readable one', () => {
   const war = run({ seeds: ['Tea', 'Coffee', 'Milk'] }, 120);
   const plan = [...war.map.tiles].filter((t) => war.owner[t] >= 0).map((t) => {
     const side = war.owner[t];
-    const thought = think(war.genes.subarray(t * GENES, (t + 1) * GENES), war.traits[side].hidden, war.looks(t));
+    const thought = think(war.brainAt(t), war.traits[side].hidden, war.looks(t));
     let best = -1, go = 0, share = 0;
     for (const d of war.map.compass[side]) if (thought.wishes[d] && thought.wishes[d].go > go) ({ go, share } = thought.wishes[d]), best = d;
     const force = best < 0 ? 0 : Math.min(war.troops[t] - 1, Math.floor(war.troops[t] * share));
@@ -178,25 +178,25 @@ test('a leader gets moves, each move works, and the link replays the whole war',
   assert.notEqual(war.fingerprint(), run({ seeds: setup.seeds }, war.day).fingerprint());
 });
 
-test('long wars match short ones until year 300, and the length travels in the link', () => {
+test('the length only matters at the end, and it travels in the link', () => {
   const seeds = ['north', 'south'];
-  const long = new War({ seeds, years: 0, growth: false }), short = new War({ seeds });
-  const log = new Chronicle(long);
-  while (short.step()) { long.step(); log.watch(); }
-  assert.equal(short.day, 3000);
-  assert.equal(short.fingerprint(), long.fingerprint());
-  assert.equal(long.winner, null);
-  while (long.year < 310) { long.step(); log.watch(); }
+  assert.equal(run({ seeds, years: 0 }, 500).fingerprint(), run({ seeds }, 500).fingerprint());
+
+  const long = new War({ seeds, years: 0, camps: false }), log = new Chronicle(long);
+  while (long.year < 302 && long.step()) log.watch();
+  assert.equal(long.winner, null); // a normal war would have stopped by now
   assert.ok(log.entries.some((e) => /Three centuries/.test(e.text)));
+
   // Ending it by hand is part of the war, so the link ends it on the same day.
-  long.endSoon(); long.step(); log.watch();
-  assert.equal(long.reason, 'ended');
-  assert.match(log.entries.at(-1).text, /called off/);
-  const link = unpackWar(packWar({ seeds, mapNumber: 1, years: 0, endDay: long.day }));
-  assert.deepEqual([link.years, link.endDay], [0, long.day]);
-  const again = new War({ ...link, growth: false });
+  const war = run({ seeds, years: 0 }, 400), notes = new Chronicle(war);
+  war.endSoon(); war.step(); notes.watch();
+  assert.equal(war.reason, 'ended');
+  assert.match(notes.entries.at(-1).text, /called off/);
+  const link = unpackWar(packWar({ seeds, mapNumber: 1, years: 0, endDay: war.day }));
+  assert.deepEqual([link.years, link.endDay], [0, war.day]);
+  const again = new War(link);
   while (again.step());
-  assert.equal(again.fingerprint(), long.fingerprint());
+  assert.equal(again.fingerprint(), war.fingerprint());
   assert.equal(unpackWar('s=a&s=b&years=1000').years, 1000);
   assert.equal(unpackWar('s=a&s=b&years=77&end=5').years, 300);
 });
@@ -224,7 +224,7 @@ test('a dividing cell changes nothing at first, and brains stay within their lim
   assert.ok(births > 20 && deaths > 5);
 });
 
-test('long wars grow brains that replay, stay fair, agree with the readable brain and travel in links', () => {
+test('brains grow, and grown brains replay, stay fair, agree with the readable brain and travel in links', () => {
   const a = run({ seeds: ['iron', 'silk'], years: 1000 }, 1200), b = run({ seeds: ['silk', 'iron'], years: 1000 }, 1200);
   const image = a.map.images[1];
   let cells = 0;
@@ -242,10 +242,9 @@ test('long wars grow brains that replay, stay fair, agree with the readable brai
   assert.ok(grownCells(grown) > 0);
   const champion = { name: 'Ferrum', seed: 'iron', genes: roundGenes(grown) };
   assert.deepEqual(unpackChampion(packChampion(champion)), champion);
-  // It can enter a normal war too, where nobody grows.
-  const war = run({ seeds: ['Ferrum', 'moon'], champions: [champion, null] }, 200);
-  assert.ok(war.map.tiles.every((t) => war.owner[t] !== 1 || war.grown[t] === 0));
-  assert.ok(war.map.tiles.some((t) => war.owner[t] === 0 && war.grown[t] === grownCells(grown)));
+  // It starts a new war with the cells it grew.
+  const war = new War({ seeds: ['Ferrum', 'moon'], champions: [champion, null] });
+  assert.ok(war.map.tiles.every((t) => war.owner[t] < 0 || war.grown[t] === (war.owner[t] ? 0 : grownCells(grown))));
 });
 
 test('a champion survives a trip through a link and beats a fresh seed', () => {

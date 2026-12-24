@@ -9,7 +9,7 @@ Type two, three or four seeds. Each one grows an army of real neural networks th
 ## What you can do
 
 - **Watch** two to four seeds fight over a map that is exactly fair to all of them.
-- **Choose the length:** 300 years, 1,000 years, or until one side wins. In the longer wars, brains can grow new cells.
+- **Choose the length:** 300 years, 1,000 years, or until one side wins.
 - **Lead** a side. Every 20 years you get one move: a fort, a road, supplies or a blessing. You never command soldiers.
 - **Read the war log.** Every line comes from something that was counted. Select one to replay that moment.
 - **Look inside** any tile: its network, its year 0 ancestor, the rules, and the code that is running.
@@ -40,7 +40,7 @@ Brains change in four ways:
 1. The brain that leads an attack is copied, with small mutations, into the land it captures.
 2. Now and then a tile copies a neighbouring friend that has been at least as useful.
 3. Every 25 years each side's best brains fight past champions in a small training camp, and the winner teaches part of the land.
-4. In wars longer than 300 years, a cell sometimes divides when a brain is copied. The two halves behave like the original at first and can then specialise. Cells that matter little can die.
+4. A cell sometimes divides when a brain is copied. The two halves behave like the original at first and can then specialise. Cells that matter little can die.
 
 | File in `src/engine` | What it does |
 |---|---|
@@ -60,41 +60,42 @@ Brains change in four ways:
 
 In years 50, 100 and 200, 32 brains from each side are frozen and fight 20 duels on small maps they have never seen.
 
-**Against their untrained year 0 ancestors** (4 wars):
+**Against their untrained year 0 ancestors:**
 
 | Year | Duels won |
 |---|---|
-| 50 | 144 of 160 (90%) |
-| 100 | 148 of 160 (93%) |
-| 200 | 111 of 120 (93%) |
+| 50 | 435 of 460 (95%) |
+| 100 | 293 of 300 (98%) |
+| 200 | 113 of 120 (94%) |
 
-**Against their own earlier brains**, which is much harder (10 wars; long wars only for the later rows):
+**Against their own earlier brains**, which is much harder:
 
 | Later brains | Earlier brains | Duels won by the later brains |
 |---|---|---|
-| Year 100 | Year 50 | 228 of 360 (63%) |
-| Year 200 | Year 50 | 161 of 200 (81%) |
-| Year 200 | Year 100 | 126 of 200 (63%) |
-| Year 290 | Year 200 | 48 of 80 (60%) |
+| Year 100 | Year 50 | 191 of 300 (64%) |
+| Year 200 | Year 50 | 77 of 120 (64%) |
+| Year 200 | Year 100 | 64 of 120 (53%) |
+| Year 290 | Year 100 | 82 of 120 (68%) |
+| Year 290 | Year 200 | 77 of 120 (64%) |
 
-So on average they keep improving, but not every side does every time. The training camps matter here: in an earlier version, where the old champion could not defend its title, year 290 brains won only 41% against year 200.
+Both tables come from the same 10 wars. Sides drop out as they lose, so later rows rest on fewer of them. On average brains keep improving, but not every side does every time.
 
 These are small samples from single evolutionary runs. The ancestors are random networks, so beating them shows that learning happened, not that the brains are strong.
 
 ### Does growing new cells help?
 
-Yes, on average. The same 8 pairs of seeds were run with and without growth. Then each side's growing brains fought 20 duels against its fixed brains from the same year, on unseen maps:
+Yes, on average. Before siege guns were last strengthened, the same 8 pairs of seeds were run with and without growth. Then each side's growing brains fought 20 duels against its fixed brains from the same year, on unseen maps:
 
 | Year | Duels won by growing brains |
 |---|---|
 | 300 | 165 of 240 (69%), 12 sides |
 | 600 | 52 of 80 (65%), 4 sides |
 
-By year 600 a brain had grown about 3 to 4 extra cells. This does not prove that brains now keep improving forever. Year 600 brains beat their own year 300 brains in 47 of 80 duels with growth and 80 of 120 without, which is too few sides to tell apart. Making mutations smaller over time was also tried. It gave no clear extra benefit, so it was left out.
+A brain grows about 1 to 3 extra cells in a normal war, and about 3 to 4 by year 600. This does not prove that brains now keep improving forever. Year 600 brains beat their own year 300 brains in 47 of 80 duels with growth and 80 of 120 without, which is too few sides to tell apart. Making mutations smaller over time was also tried. It gave no clear extra benefit, so it was left out.
 
 ## Do a leader's moves matter?
 
-Measured on 6 pairs of seeds over 85 years, always using the same kind of move at the front and leading one side only, compared with the same war without a leader:
+Measured on 6 pairs of seeds over 85 years, before brains could grow, always using the same kind of move at the front and leading one side only, compared with the same war without a leader:
 
 | Move | Average change in land |
 |---|---|
@@ -117,8 +118,8 @@ They check, among other things, that a war replays exactly in Chromium, Firefox 
 ## Limits
 
 - A seed that wins on one map is not better in general.
-- 8 of 10 measured wars ended in conquest, between years 57 and 265. The others ran to year 300.
-- With no limit, 7 of 8 measured wars ended in conquest, between years 165 and 954. One was still undecided in year 1124, when the measurement stopped. After year 300 every defence slowly crumbles in these wars, to break deadlocks, but an endless war is still possible, so there is an **End war** button. A 1,000-year war is left alone and can end nearly even.
+- 9 of 14 measured wars ended in conquest, between years 70 and 274. The others ran to year 300, some of them nearly even.
+- With no limit, and slightly weaker siege guns than now, 7 of 8 measured wars ended in conquest, between years 165 and 954. One was still undecided in year 1124, when the measurement stopped. After year 300 every defence slowly crumbles in these wars, to break deadlocks, but an endless war is still possible, so there is an **End war** button. A 1,000-year war is left alone and can end nearly even.
 - "Fast" depends on your device, because it runs as many days as the processor allows.
 - Links from version 1 still open the same seeds and map number, but the rules changed, so the war is a different one.
 

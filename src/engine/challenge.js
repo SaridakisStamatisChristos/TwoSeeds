@@ -27,7 +27,7 @@ export const sameGenes = (a, b) => a.length === b.length && a.every((g, i) => g 
 export function unpackGenes(text) {
   try {
     const bytes = atob(String(text).replaceAll('-', '+').replaceAll('_', '/'));
-    const grown = (bytes.length / 2 - GENES) / CELL_GENES; // a champion of a long war may have grown extra cells
+    const grown = (bytes.length / 2 - GENES) / CELL_GENES; // a champion may have grown extra cells
     if (!Number.isInteger(grown) || grown < 0 || grown > MAX_GROWN) return null;
     return Float32Array.from({ length: bytes.length / 2 }, (_, i) => (((bytes.charCodeAt(i * 2) << 8 | bytes.charCodeAt(i * 2 + 1)) << 16) >> 16) / STEPS);
   } catch { return null; }

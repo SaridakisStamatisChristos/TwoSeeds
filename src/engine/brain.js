@@ -57,7 +57,7 @@ export const OUT_START = IN * MAX_HIDDEN;
 export const GENES = OUT_START + (MAX_HIDDEN + 1) * OUT;
 
 /**
- * In wars longer than 300 years brains can grow. Each new cell is stored after
+ * Brains can grow. Each new cell is stored after
  * the original weights: its links from every input, then to every output.
  */
 export const CELL_GENES = IN + OUT;

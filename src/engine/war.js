@@ -37,9 +37,9 @@ const WALLS = 1.2;              // extra homeland defence in year 0...
 const WALLS_GONE = 90;          // ...fading to nothing by this year
 const ROADS_FROM = 60;          // roads start improving in this year...
 const ROADS_PACE = 0.025;       // ...and reach this much further every year
-const GUNS_FROM = 110;          // siege guns arrive in this year...
+const GUNS_FROM = 90;           // siege guns arrive in this year...
 const GUNS_GROW = 90;           // ...and take this many years to spread...
-const GUNS = 0.55;              // ...until every defence is this much weaker
+const GUNS = 0.7;               // ...until every defence is this much weaker
 export const RUIN_FROM = 300;        // in wars without a limit, defences crumble further from this year...
 const RUIN_GROW = 300;          // ...for this many years...
 const RUIN = 0.5;               // ...until they are this much weaker again
@@ -97,11 +97,11 @@ export class War {
    * @param {{day: number, side: number, kind: string, tile: number}[]} [setup.moves] a player's moves to replay
    * @param {number} [setup.years] one of LENGTHS
    * @param {number} [setup.endDay] the day somebody ended an unlimited war by hand
-   * @param {boolean} [setup.growth] whether brains can grow new cells; only in long wars unless you say so
+   * @param {boolean} [setup.growth] false keeps every brain the size it started, for comparisons
    * @param {boolean} [setup.evolve] false in tests and practice, where brains stay frozen
    * @param {Float32Array[][]} [setup.brains] with `traits`: start from these brains instead
    */
-  constructor({ seeds, mapNumber = 1, size, champions = [], leaders = [], moves = [], years = WAR_YEARS, endDay = 0, evolve = true, camps = true, events = true, brains = null, traits = null, growth = years !== WAR_YEARS }) {
+  constructor({ seeds, mapNumber = 1, size, champions = [], leaders = [], moves = [], years = WAR_YEARS, endDay = 0, evolve = true, camps = true, events = true, brains = null, traits = null, growth = true }) {
     const sides = seeds.length;
     this.seeds = seeds;
     this.sides = sides;
