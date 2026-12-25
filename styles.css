@@ -138,6 +138,19 @@ dialog header { position: sticky; top: 0; z-index: 1; background: var(--stock); 
 #network .fresh { fill: var(--stock); }
 #network .cell { fill: var(--paper); stroke: var(--ink); stroke-width: 1.5; }
 #network .cell.push { fill: #007f86; } #network .cell.hold { fill: #d9650b; }
+#page-tactics > p { max-width: 66ch; margin: 14px 0; }
+#tactic-sides button { color: var(--side); } #tactic-sides button[aria-pressed="true"] { background: var(--side); color: var(--paper); }
+#tactic-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 12px; }
+#tactic-list li { display: flex; flex-direction: column; gap: 6px; padding: 14px; border: 2px solid var(--soft); }
+#tactic-list li.proven { border-color: var(--side); background: #fff; }
+#tactic-list h3 { margin: 0; } #tactic-list .row { margin-top: auto; }
+.rate { display: grid; grid-template-columns: 76px 1fr 46px; gap: 8px; align-items: center; }
+.rate b { text-align: right; font-variant-numeric: tabular-nums; }
+.track { position: relative; height: 16px; background: var(--soft); }
+.bar { position: absolute; inset: 0 auto 0 0; background: var(--ink); opacity: .45; }
+.rate:nth-of-type(1) .bar { background: var(--side); opacity: 1; }
+.luck { position: absolute; top: -3px; bottom: -3px; width: 2px; background: var(--ink); }
+.verdict { font-weight: 650; }
 #page-rules p { max-width: 66ch; }
 #page-code p { margin: 14px 0; max-width: 66ch; }
 #page-code a { color: var(--blue); font-weight: 650; }

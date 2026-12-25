@@ -162,6 +162,7 @@
     <h2 id="inside-title">Look inside</h2>
     <div class="choice" role="tablist" aria-label="Look inside">
       <button type="button" role="tab" id="tab-brain" aria-controls="page-brain" aria-selected="true">The brain</button>
+      <button type="button" role="tab" id="tab-tactics" aria-controls="page-tactics" aria-selected="false">Tactics</button>
       <button type="button" role="tab" id="tab-rules" aria-controls="page-rules" aria-selected="false">The rules</button>
       <button type="button" role="tab" id="tab-code" aria-controls="page-code" aria-selected="false">The code</button>
     </div>
@@ -188,7 +189,15 @@
     </div>
   </div>
 
-<div role="tabpanel" id="page-rules" aria-labelledby="tab-rules" hidden>
+<div role="tabpanel" id="page-tactics" aria-labelledby="tab-tactics" hidden>
+    <p>Every 25 years, each side’s brains are asked how they would act in real places on the map. Their own year 0 ancestors are asked the same, in the same places. A difference comes from evolution.</p>
+    <div id="tactic-sides" class="choice" role="group" aria-label="Side"></div>
+    <p id="tactic-when"></p>
+    <ul id="tactic-list"></ul>
+    <p class="hint">The thin mark on a bar shows what blind luck would score. “Does it help?” makes the brains fight 40 duels against copies of themselves that have the tactic taken away. The list holds 14 tactics, so anything nobody thought of stays unseen.</p>
+  </div>
+
+  <div role="tabpanel" id="page-rules" aria-labelledby="tab-rules" hidden>
     <h3>Every tile has its own brain</h3>
     <p>Each tile is run by a small neural network. Once a day it looks at its six neighbours and gives one order: attack, send troops to a friend, or stay. It sees only what is next to it. There is no general.</p>
     <h3>The race for land</h3>
@@ -213,6 +222,8 @@
     <p>You can also choose 1,000 years, or fight until one side wins. In a war without a limit, every defence keeps crumbling after year 300, to break deadlocks. A 1,000-year war has no siege guns and no crumbling. It shows what evolution does when nothing forces an ending, and it can finish even.</p>
     <h3>The map is fair</h3>
     <p>The map looks exactly the same from every homeland. The same seeds, map number and moves always give the same war, so a link is enough to replay it.</p>
+    <h3>How discoveries are made</h3>
+    <p>A tactic counts as learned when a side uses it at least 15 points more often than its ancestors would in the same places, in two exams running. The war log only calls it a discovery if taking it away makes the brains lose at least 28 of 40 duels against themselves. Luck alone does that less than once in 100 tries, but there are many tests in a war, so a false alarm now and then is possible.</p>
     <h3>How the tests work</h3>
     <p>In year 50 and then every 100 years, 32 brains from each side are frozen and sent to 20 small maps they have never seen. There they fight their own year 0 ancestors, and themselves from the last test. The log reports the result either way.</p>
   </div>
@@ -222,6 +233,7 @@
     <label for="file">File <select id="file">
       <option value="engine/brain.js">brain.js: the neural network</option>
       <option value="engine/war.js">war.js: fighting and evolving</option>
+      <option value="engine/tactics.js">tactics.js: finding out what they learned</option>
       <option value="engine/camp.js">camp.js: training against past champions</option>
       <option value="engine/events.js">events.js: winter, plague, flood, rebellion</option>
       <option value="engine/moves.js">moves.js: what a leader can do</option>

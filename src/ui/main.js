@@ -6,6 +6,7 @@ import { Sound } from './sound.js';
 import { logAsText } from '../engine/chronicle.js';
 import { TERRAIN_NAMES } from '../engine/map.js';
 import { brainDistance, grownCells, GENES } from '../engine/brain.js';
+import { TACTICS, PROOF_WINS, PROOF_DUELS } from '../engine/tactics.js';
 import { WAR_YEARS, DAYS_PER_YEAR } from '../engine/war.js';
 import { MOVES } from '../engine/moves.js';
 import { cleanMap, cleanName, MAX_NAME, packWar, unpackWar, packChampion, unpackChampion, dailyWar, packGenes, unpackGenes, sameGenes } from '../engine/challenge.js';
@@ -55,7 +56,7 @@ function startWar(setup) {
   const { seeds, mapNumber, lead, moves, years, endDay } = state.setup;
   Object.assign(state, {
     round: state.round + 1, playing: true, over: null, map: null, film: [], rows: [], entries: [], live: null, liveYear: 0,
-    winter: false, past: null, brain: null, bank: null, move: null, moveLog: [...moves],
+    winter: false, past: null, brain: null, tactics: null, testing: new Set(), side: 0, bank: null, move: null, moveLog: [...moves],
   });
   showScore.last = '';
   $('shares').replaceChildren();
@@ -128,6 +129,11 @@ function listen({ data }) {
       break;
     case 'test':
       tester.postMessage({ round: state.round, job: data.job });
+      break;
+    case 'tactics':
+      for (const [side, list] of data.sides.entries()) for (const t of list) if (t.proof) state.testing.delete(`${side} ${t.id} ${t.proof.year}`);
+      state.tactics = data;
+      if ($('inside').open && !$('page-tactics').hidden) showTactics();
       break;
     case 'bank':
       state.bank = data;
@@ -297,8 +303,9 @@ function goLive() {
 /** Replay the years around a line of the log, and circle the place. */
 function replay(entry) {
   const still = calm.matches;
-  goTo(still ? entry.year : entry.year - 8, entry.year + (still ? 0 : 2));
-  if (view) view.spot = entry.tile >= 0 ? { tile: entry.tile, until: performance.now() + (still ? 1e9 : 4500), still } : null;
+  const year = entry.at ?? entry.year; // an example may be from a few years before the news
+  if (entry.at) goTo(year); else goTo(still ? year : year - 8, year + (still ? 0 : 2));
+  if (view) view.spot = entry.tile >= 0 || entry.pairs?.length ? { tile: entry.tile, pairs: entry.pairs, until: performance.now() + (still ? 1e9 : 4500), still } : null;
   if (innerWidth < 940) $('map').scrollIntoView({ block: 'start', behavior: still ? 'auto' : 'smooth' });
 }
 
@@ -312,7 +319,7 @@ function addEntry(entry) {
   const item = document.createElement('li');
   const button = document.createElement('button');
   button.type = 'button';
-  button.className = `side${entry.side}${['capital', 'comeback', 'end', 'lead', 'settled'].includes(entry.kind) ? ' big' : ''}`;
+  button.className = `side${entry.side}${['capital', 'comeback', 'end', 'lead', 'settled', 'discovery'].includes(entry.kind) ? ' big' : ''}`;
   if (entry.year > 0) sound.call(entry.kind);
   const year = document.createElement('b'), text = document.createElement('span');
   year.textContent = entry.year;
@@ -361,11 +368,71 @@ const fullLog = () => logAsText(state.setup.seeds, state.setup.mapNumber, state.
 // Look inside ---------------------------------------------------------------------------
 
 function openInside(page) {
-  showTab(['brain', 'rules', 'code'], page);
+  showTab(['brain', 'tactics', 'rules', 'code'], page);
   if (!$('inside').open) $('inside').showModal();
   setPace();
   if (page === 'code') loadCode();
+  if (page === 'tactics') showTactics();
   if (page === 'brain' && !state.brain) inspect(busiestTile());
+}
+
+/** What each side has learned, compared with its own ancestors in the same places. */
+function showTactics() {
+  const { seeds } = state.setup, report = state.tactics;
+  $('tactic-sides').replaceChildren(...seeds.map((name, side) => {
+    const button = make('button', `side${side}`, name);
+    button.type = 'button';
+    button.setAttribute('aria-pressed', side === state.side);
+    button.onclick = () => { state.side = side; showTactics(); };
+    return button;
+  }));
+  $('tactic-when').textContent = report ? `From the exam of year ${report.year}.${state.over ? '' : ` The next one comes in year ${report.year + 25}.`}` : 'The first exam takes place in year 25. Let the war run a little longer.';
+  if (!report) return $('tactic-list').replaceChildren();
+
+  const verdict = (t) => {
+    const { proof } = t, proven = proof && proof.wins >= proof.duels * PROOF_WINS / PROOF_DUELS;
+    const bad = proof && proof.wins <= proof.duels - proof.duels * PROOF_WINS / PROOF_DUELS;
+    const [rank, label] = t.status === 'learned' ? (proven ? [0, `Learned by year ${t.since}, and it helps`] : proof ? [1, `Learned by year ${t.since}, but no proof it helps`] : [1, `Learned by year ${t.since}`])
+      : t.status === 'born' ? [2, 'Its ancestors already did this'] : t.status === 'lost' ? [3, `Unlearned by year ${t.since}`] : t.cases < 60 ? [5, 'Too few cases to tell'] : [4, 'No clear change'];
+    const tactic = TACTICS.find((x) => x.id === t.id);
+    const test = !proof ? '' : proven ? `Without ${tactic.hides} it loses to itself ${proof.duels - proof.wins} to ${proof.wins}.`
+      : bad ? `Without ${tactic.hides} it beats itself ${proof.duels - proof.wins} to ${proof.wins}, so this may hold it back.`
+        : `Without ${tactic.hides} it scores ${proof.duels - proof.wins} to ${proof.wins} against itself, which proves nothing.`;
+    return { rank, label, test, proven, tactic };
+  };
+  const items = report.sides[state.side].map((t) => ({ t, ...verdict(t) })).sort((a, b) => a.rank - b.rank || Math.abs(b.t.now - b.t.then) - Math.abs(a.t.now - a.t.then));
+  $('tactic-list').replaceChildren(...items.map(({ t, label, test, proven, tactic, rank }) => {
+    const item = make('li', `side${state.side}${proven && rank === 0 ? ' proven' : ''}`);
+    item.append(make('h3', '', tactic.name), make('p', 'does', `It ${tactic.does}.`));
+    for (const [who, value] of [['Today', t.now], ['Ancestors', t.then]]) {
+      const row = make('div', 'rate'), track = make('span', 'track'), bar = make('span', 'bar');
+      bar.style.width = `${Math.max(0, Math.min(1, value)) * 100}%`;
+      track.append(bar);
+      if (t.luck) { const mark = make('span', 'luck'); mark.style.left = `${t.luck * 100}%`; track.append(mark); }
+      row.append(make('span', '', who), track, make('b', '', `${Math.round(value * 100)}${tactic.amount ? '' : '%'}`));
+      item.append(row);
+    }
+    item.append(make('p', 'verdict', `${label}. ${test}`));
+    const buttons = make('div', 'row');
+    if (t.example?.pairs.length) {
+      const show = make('button', '', 'Show me');
+      show.type = 'button';
+      show.onclick = () => { $('inside').close(); replay({ year: t.example.year, at: t.example.year, tile: -1, pairs: t.example.pairs }); };
+      buttons.append(show);
+    }
+    const key = `${state.side} ${t.id} ${Math.floor(state.liveYear)}`, waiting = state.testing.has(key);
+    const tested = t.proof?.year === Math.floor(state.liveYear);
+    if (t.cases >= 60 && !tested && state.rows.at(-1).land[state.side]) {
+      const prove = make('button', '', waiting ? 'Testing' : t.proof ? 'Test again' : 'Does it help?');
+      prove.type = 'button';
+      prove.disabled = waiting;
+      const side = state.side;
+      prove.onclick = () => { state.testing.add(key); war.postMessage({ type: 'prove', round: state.round, side, id: t.id }); showTactics(); };
+      buttons.append(prove);
+    }
+    item.append(buttons);
+    return item;
+  }));
 }
 
 function inspect(tile) {
@@ -518,7 +585,7 @@ function connectControls() {
   for (const b of all('[data-close]')) b.onclick = () => b.closest('dialog').close();
   $('inside').onclose = () => { state.brain = null; if (view) view.selected = -1; setPace(); };
   $('setup').onclose = setPace;
-  tabKeys(['brain', 'rules', 'code'], openInside);
+  tabKeys(['brain', 'tactics', 'rules', 'code'], openInside);
   tabKeys(['war', 'daily', 'champions'], openSetup);
   $('file').onchange = loadCode;
   document.addEventListener('visibilitychange', setPace);

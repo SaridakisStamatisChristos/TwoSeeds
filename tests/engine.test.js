@@ -7,6 +7,8 @@ import { hashText } from '../src/engine/random.js';
 import { Chronicle, logAsText } from '../src/engine/chronicle.js';
 import { whyNot } from '../src/engine/moves.js';
 import { packWar, unpackWar, packChampion, unpackChampion, roundGenes, dailyWar } from '../src/engine/challenge.js';
+import { TacticsWatch, TACTICS, examine, summarise, emptyTally, proveTactic } from '../src/engine/tactics.js';
+import { sampleBrains } from '../src/engine/arena.js';
 import { GOLDEN } from './golden.js';
 import { LearningTests } from '../src/engine/arena.js';
 
@@ -307,4 +309,51 @@ test('the log matches the war and watching does not change it', () => {
     assert.deepEqual(log.years.at(-1).land, war.land);
     assert.match(logAsText(war.seeds, 1, log.entries, log.years), /^Two Seeds: .+ against .+, map 1\n/);
   }
+});
+
+test('each tactic question gives the right answer in a situation made by hand', () => {
+  const ask = (id, looks, answer) => TACTICS.find((t) => t.id === id).ask(looks, answer);
+  const tile = (changes) => { const x = new Array(INPUTS.length).fill(0); x[0] = 1; x[1] = 0.5; for (const k in changes) x[k] = changes[k]; return x; };
+  // Two rivals (6 = rival): direction 0 is weak but well fed, direction 1 is strong, starving and surrounded.
+  const front = [tile({ 6: 1, 9: 0.2, 10: 0.4, 12: 0.9, 14: 0.2 }), tile({ 6: 1, 9: 0.9, 10: -0.3, 12: 0.1, 14: 0.8 }), null, tile({ 8: 0.3, 13: -1 }), null, null];
+  assert.equal(ask('weak', front, { best: 0 }).yes, true);
+  assert.equal(ask('weak', front, { best: 1 }).yes, false);
+  assert.equal(ask('hungry', front, { best: 1 }).yes, true);
+  assert.equal(ask('pocket', front, { best: 1 }).yes, true);
+  assert.equal(ask('odds', front, { best: 0 }).yes, true);
+  assert.equal(ask('stay', front, { best: 3 }).yes, false);
+  assert.equal(ask('weak', front, { best: 3 }), null, 'helping a friend says nothing about choosing a target');
+  assert.equal(ask('weak', [front[0], front[0], null, null, null, null], { best: 0 }), null, 'equal targets are no choice');
+  const inland = [tile({ 8: 0.9, 13: 1 }), tile({ 8: 0.1, 13: 0 }), null, null, null, null];
+  assert.equal(ask('feed', inland, { best: 0 }).yes, true);
+  assert.equal(ask('feed', inland, { best: 0 }).luck, 0.5);
+  assert.equal(ask('rescue', inland, { best: 1 }).yes, true);
+});
+
+test('looking for tactics never changes the war, and does not depend on the seat', () => {
+  const plain = run({ seeds: ['north', 'south'] }, 300);
+  const war = new War({ seeds: ['north', 'south'] }), watch = new TacticsWatch(war);
+  let reports = 0;
+  while (war.day < 300) { war.step(); if (watch.watch()) reports++; }
+  assert.equal(war.fingerprint(), plain.fingerprint());
+  assert.equal(reports, 1); // year 25
+  const swapped = run({ seeds: ['south', 'north'] }, 300);
+  const rates = (w, side) => { const tally = emptyTally(); examine(w, side, tally); return summarise(tally).map(({ now, then, cases }) => [now.toFixed(9), then.toFixed(9), cases]); };
+  assert.deepEqual(rates(war, 0), rates(swapped, 1));
+});
+
+test('Carthage really learns to feed the front, and a useless handicap proves nothing', () => {
+  const war = new War({ seeds: ['Rome', 'Carthage'] }), watch = new TacticsWatch(war);
+  let found = null;
+  while (!found && war.year < 80 && war.step()) found = watch.watch()?.jobs.find((job) => job.side === 1 && job.id === 'feed') ?? null;
+  assert.equal(found.year, 75);
+  assert.ok(found.now - found.then > 0.15);
+  const result = TacticsWatch.run(found), log = new Chronicle(war);
+  assert.ok(result.wins >= 34);
+  assert.match(log.addTactic(result).text, /^Discovery: Carthage has learned to feed the front\./);
+  assert.match(log.addTactic({ ...result, wins: 5 }).text, /bad habit/);
+  assert.equal(log.addTactic({ ...result, wins: 20 }), null);
+  // Forbidding nothing at all must look like luck.
+  const { wins } = proveTactic({ brains: sampleBrains(war, 1), traits: war.traits[1], blind: {} });
+  assert.ok(wins > 9 && wins < 31, `${wins} of 40`);
 });

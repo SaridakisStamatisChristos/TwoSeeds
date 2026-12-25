@@ -63,6 +63,16 @@ export const WILD = -1;
 export const DROPPED_SUPPLY = 0.9; // how well a supply drop feeds an area
 export const HOLD = 0, ATTACK = 1, HELP = 2;
 
+/** 0 friend, 1 rival, 2 wild: what kind of neighbour a look is about. */
+export const relation = (x) => (x[6] ? 1 : x[7] ? 2 : 0);
+
+/** Hiding a sense means always showing its typical value for that kind of neighbour. */
+function hideSenses(x, { senses, means }) {
+  if (!senses) return;
+  const typical = means[relation(x)];
+  for (const i of senses) x[i] = typical[i];
+}
+
 /** Practice fields are used again and again, so keep the ones already made. */
 const fields = new Map();
 function mapFor(size, homes, mapNumber) {
@@ -98,11 +108,12 @@ export class War {
    * @param {{day: number, side: number, kind: string, tile: number}[]} [setup.moves] a player's moves to replay
    * @param {number} [setup.years] one of LENGTHS
    * @param {number} [setup.endDay] the day somebody ended an unlimited war by hand
+   * @param {(object|null)[]} [setup.blind] what is hidden from or forbidden to a side, to test what it is worth; see tactics.js
    * @param {boolean} [setup.growth] false keeps every brain the size it started, for comparisons
    * @param {boolean} [setup.evolve] false in tests and practice, where brains stay frozen
    * @param {Float32Array[][]} [setup.brains] with `traits`: start from these brains instead
    */
-  constructor({ seeds, mapNumber = 1, size, champions = [], leaders = [], moves = [], years = WAR_YEARS, endDay = 0, evolve = true, camps = true, events = true, brains = null, traits = null, growth = true }) {
+  constructor({ seeds, mapNumber = 1, size, champions = [], leaders = [], moves = [], years = WAR_YEARS, endDay = 0, blind = [], evolve = true, camps = true, events = true, brains = null, traits = null, growth = true }) {
     const sides = seeds.length;
     this.seeds = seeds;
     this.sides = sides;
@@ -114,6 +125,7 @@ export class War {
     this.evolve = evolve;
     this.events = evolve && events;
     this.growth = evolve && growth;
+    this.blind = blind;
     this.daysPerYear = DAYS_PER_YEAR;
     this.homes = homeNumbers(seeds, champions);
     this.map = mapFor(size ?? SIZES[sides], this.homes, mapNumber);
@@ -359,7 +371,7 @@ export class War {
     for (const t of tiles) {
       const side = owner[t];
       if (side < 0) { order[t] = -1; sent[t] = 0; action[t] = HOLD; nextSignal[t] = 0; continue; }
-      const hidden = this.traits[side].hidden, base = t * stride, o = base + OUT_START, turns = compass[side];
+      const hidden = this.traits[side].hidden, base = t * stride, o = base + OUT_START, turns = compass[side], covered = this.blind[side];
       const extra = base + GENES, end = extra + grown[t] * CELL_GENES;
       let best = 0, bestDir = -1, bestShare = 0, looks = 0;
       hiddenMean.fill(0);
@@ -368,6 +380,7 @@ export class War {
         const n = near[t * 6 + d];
         if (n < 0 || terrain[n] === SEA) continue;
         this.look(t, n, turn, x);
+        if (covered) hideSenses(x, covered);
         if (!looks++) { // the tile's own inputs are the same for all six looks
           for (let h = 0; h < hidden; h++) {
             let sum = 0;
@@ -420,12 +433,28 @@ export class War {
           if (wish > strongest) { strongest = wish; role[t] = r; }
         }
       }
+      if (covered?.share) bestShare = covered.share;
+      if (covered?.line) role[t] = LINE;
       const force = bestDir < 0 ? 0 : Math.min(troops[t] - 1, Math.floor(troops[t] * bestShare));
       order[t] = force > 0 ? bestDir : -1;
       sent[t] = force > 0 ? force : 0;
       action[t] = force <= 0 ? HOLD : owner[near[t * 6 + bestDir]] === side ? HELP : ATTACK;
     }
+    if (this.blind.some((b) => b?.solo)) this.forbidTeamwork();
     [this.signal, this.nextSignal] = [nextSignal, this.signal];
+  }
+
+  /** For testing teamwork: of all friends attacking one tile, only the strongest may go. */
+  forbidTeamwork() {
+    const { owner, action, order, sent, blind, map } = this;
+    const first = new Map();
+    for (const t of map.tiles) {
+      if (action[t] !== ATTACK || !blind[owner[t]]?.solo) continue;
+      const target = map.near[t * 6 + order[t]], other = first.get(target);
+      const loser = other === undefined ? -1 : sent[t] > sent[other] || (sent[t] === sent[other] && map.key[t] > map.key[other]) ? other : t;
+      if (loser !== t) first.set(target, t);
+      if (loser >= 0) { action[loser] = HOLD; order[loser] = -1; sent[loser] = 0; }
+    }
   }
 
   /** What tile t sees in each of its six directions, for the brain viewer. */

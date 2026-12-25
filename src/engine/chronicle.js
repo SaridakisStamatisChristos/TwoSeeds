@@ -8,6 +8,7 @@
 import { DAYS_PER_YEAR, RUIN_FROM, ATTACK, HELP } from './war.js';
 import { ROLES } from './brain.js';
 import { MOVES } from './moves.js';
+import { TACTICS, PROOF_WINS, PROOF_DUELS } from './tactics.js';
 
 const percent = (x) => `${Math.round(x * 100)}%`;
 const FAMILY_LEADS = 0.3;     // a family must hold this much of its side to be news
@@ -323,10 +324,41 @@ export class Chronicle {
       year, kind: 'test', side, tile: -1, results,
       text: `Test on unseen maps: ${this.name(side)}'s brains ${parts.join(', and ')}.`,
     };
+    return this.insert(entry);
+  }
+
+  /** Test results arrive late, so they are put where they belong. */
+  insert(entry) {
     let at = this.entries.length;
-    while (at > 0 && this.entries[at - 1].year > year) at--;
+    while (at > 0 && this.entries[at - 1].year > entry.year) at--;
     this.entries.splice(at, 0, entry);
     return entry;
+  }
+
+  static compare({ id, now, then }) {
+    const tactic = TACTICS.find((t) => t.id === id);
+    const points = (x) => `${Math.round(x * 100)} points`;
+    return tactic.amount
+      ? `It ${tactic.does}: the difference is ${points(now)}. In the same places, its year 0 ancestors would make it ${points(then)}.`
+      : `It ${tactic.does}: ${percent(Math.max(0, now))} of the time. In the same places, its year 0 ancestors would do so ${percent(Math.max(0, then))} of the time.`;
+  }
+
+  /**
+   * A side does something its ancestors did not, and we have tested whether it
+   * helps. Only a clear answer is news; the rest is on the tactics page.
+   * Returns null when there is nothing to tell.
+   */
+  addTactic(result) {
+    const { year, side, id, wins, duels, example } = result;
+    const tactic = TACTICS.find((t) => t.id === id), name = this.name(side);
+    const clear = duels * PROOF_WINS / PROOF_DUELS, proven = wins >= clear;
+    if (!proven && duels - wins < clear) return null;
+    const test = proven ? `And it matters: take it away, and its brains lose to themselves ${duels - wins} to ${wins}.`
+      : `But it seems to be a bad habit: take it away, and its brains beat themselves ${duels - wins} to ${wins}.`;
+    return this.insert({
+      year, kind: proven ? 'discovery' : 'tactic', side, tile: -1, pairs: example?.pairs ?? [], at: example?.year,
+      text: `${proven ? `Discovery: ${name} has learned to ${tactic.verb}.` : `${name} has learned to ${tactic.verb}.`} ${Chronicle.compare(result)} ${test}`,
+    });
   }
 
   finish() {

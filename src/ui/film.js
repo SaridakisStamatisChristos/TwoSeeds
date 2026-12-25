@@ -9,7 +9,7 @@ const TITLE = 3, SCENE = 5.5, ENDING = 7; // seconds
 const MOST_SCENES = 8;
 const YEARS_BEFORE = 9;
 /** How much each kind of news matters when there is not room for everything. */
-const WEIGHT = { capital: 9, comeback: 8, settled: 7, lead: 6, move: 5, event: 4, cutoff: 3, family: 3, push: 2, habit: 2 };
+const WEIGHT = { capital: 9, discovery: 8.5, comeback: 8, settled: 7, lead: 6, move: 5, event: 4, cutoff: 3, family: 3, push: 2, habit: 2 };
 const FONT = '"Sofia Sans Extra Condensed", "Arial Narrow", sans-serif';
 const rgb = (c) => `rgb(${c.join(' ')})`;
 
@@ -100,10 +100,10 @@ export class Film {
 
   scene(entry, part) {
     const { pen, width, height, mapHeight, war } = this;
-    const last = war.film.length - 1, end = Math.min(last, entry.year + 1), begin = Math.max(0, end - YEARS_BEFORE);
+    const last = war.film.length - 1, end = Math.min(last, entry.at ?? entry.year + 1), begin = Math.max(0, end - YEARS_BEFORE);
     // Reach the moment itself at 70% of the scene, then hold.
     const year = Math.round(begin + (end - begin) * Math.min(1, part / 0.7));
-    this.view.spot = part > 0.55 && entry.tile >= 0 ? { tile: entry.tile, until: Infinity, still: true } : null;
+    this.view.spot = part > 0.55 && (entry.tile >= 0 || entry.pairs?.length) ? { tile: entry.tile, pairs: entry.pairs, until: Infinity, still: true } : null;
     this.map(year);
     const top = mapHeight;
     this.chart(0, top, width, 14, year);

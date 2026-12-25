@@ -122,6 +122,29 @@ try {
     assert.match(page.url(), /years=0&end=\d+/);
     assert.match(await text(page, '#entries'), /called off/);
   });
+  await check('the tactics page shows what a side learned, tests it and shows an example', async () => {
+    await newWar(page, ['Rome', 'Carthage']);
+    await page.click('#look');
+    await page.click('#tab-tactics');
+    assert.match(await text(page, '#tactic-when'), /first exam/);
+    await page.click('#inside [data-close]');
+    await page.click('[data-speed=fast]');
+    await waitYear(page, 76);
+    await page.click('#play'); // the proof runs beside the war and may arrive later
+    await page.waitForFunction(() => /Discovery: Carthage has learned to feed the front/.test(document.querySelector('#entries').textContent), null, { timeout: 240000 });
+    await page.click('#look');
+    await page.click('#tab-tactics');
+    await page.click('#tactic-sides button >> nth=1');
+    assert.equal(await page.locator('#tactic-list li').count(), 14);
+    assert.match(await page.locator('#tactic-list li').first().textContent(), /it helps/);
+    if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}.tactics.png` });
+    await page.locator('#tactic-list button', { hasText: 'Does it help?' }).first().click();
+    await page.waitForFunction(() => !/Testing/.test(document.querySelector('#tactic-list').textContent), null, { timeout: 120000 });
+    await page.locator('#tactic-list button', { hasText: 'Show me' }).first().click();
+    assert.ok(!await page.isVisible('#inside'));
+    assert.match(await text(page, '#when'), /Looking back/);
+    if (process.env.SHOT) { await page.waitForTimeout(400); await page.screenshot({ path: `${process.env.SHOT}.arrow.png` }); }
+  });
   await check('a long war grows brains, and a grown brain can be opened', async () => {
     await newWar(page, ['iron', 'silk'], { years: 1000 });
     await page.click('[data-speed=fast]');
@@ -136,7 +159,7 @@ try {
       await page.waitForSelector('#network line');
       grown = await page.locator('#network .fresh').count();
       if (grown) assert.match(await text(page, '#brain-facts'), /has grown \d+ new cell/);
-      if (process.env.SHOT && grown) await page.screenshot({ path: process.env.SHOT });
+      if (process.env.SHOT && grown) await page.screenshot({ path: `${process.env.SHOT}.net.png` });
       await page.click('#inside [data-close]');
     }
     assert.ok(grown > 0);
@@ -208,6 +231,9 @@ try {
       assert.ok(await fits(), `${width}px`);
       await phone.click('#new-war');
       for (const tab of ['war', 'daily', 'champions']) { await phone.click(`#tab-${tab}`); assert.ok(await fits(), `${tab} at ${width}px`); }
+      await phone.click('#setup [data-close]');
+      await phone.click('#look');
+      for (const tab of ['brain', 'tactics', 'rules']) { await phone.click(`#tab-${tab}`); assert.ok(await fits(), `${tab} at ${width}px`); }
       await phone.context().close();
     }
   });

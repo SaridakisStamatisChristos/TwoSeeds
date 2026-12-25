@@ -71,7 +71,7 @@ export class Sound {
     if (!this.on) return;
     const notes = {
       capital: [196, 233, 294], end: [196, 247, 294, 392], comeback: [220, 330], lead: [247, 294],
-      event: [139, 131], move: [523, 659], family: [784], settled: [294, 392],
+      event: [139, 131], move: [523, 659], family: [784], discovery: [523, 659, 784], settled: [294, 392],
     }[kind];
     if (!notes) return;
     const c = this.context;

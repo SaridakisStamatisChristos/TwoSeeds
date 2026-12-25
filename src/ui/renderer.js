@@ -299,7 +299,28 @@ export class MapView {
     this.drawLabels(time);
   }
 
-  drawLabels(time) {
+  /** Arrows from tiles to where they act, to show a tactic at work. */
+  drawArrows(pairs) {
+    const { pen } = this, rgb = (c) => `rgb(${c.join(' ')})`;
+    const reach = Math.max(17, this.scale * 1.7), head = reach * 0.42, thick = Math.max(2, reach * 0.12);
+    pen.lineCap = 'round';
+    pen.beginPath();
+    for (const [tile, to] of pairs) {
+      const from = this.toScreen(this.centreOf(tile)), aim = this.toScreen(this.centreOf(to));
+      const angle = Math.atan2(aim[1] - from[1], aim[0] - from[0]);
+      const tip = [from[0] + Math.cos(angle) * reach, from[1] + Math.sin(angle) * reach];
+      pen.moveTo(from[0], from[1]);
+      pen.lineTo(tip[0], tip[1]);
+      for (const side of [2.5, -2.5]) { pen.moveTo(tip[0], tip[1]); pen.lineTo(tip[0] + Math.cos(angle + side) * head, tip[1] + Math.sin(angle + side) * head); }
+    }
+    for (const [colour, width] of [[COLOURS.paper, thick + 3], [COLOURS.line, thick]]) {
+      pen.strokeStyle = rgb(colour);
+      pen.lineWidth = width;
+      pen.stroke();
+    }
+  }
+
+    drawLabels(time) {
     const { pen, map, ratio } = this;
     const rgb = (c) => `rgb(${c.join(' ')})`;
     pen.setTransform(ratio, 0, 0, ratio, 0, 0);
@@ -342,6 +363,7 @@ export class MapView {
       }
     };
     if (this.selected >= 0) circle(this.selected, Math.max(9, this.scale * 0.8), 2.5);
-    if (this.spot && time < this.spot.until) circle(this.spot.tile, this.spot.still ? 26 : 20 + ((time / 16) % 40) / 3, 3);
+    if (this.spot?.pairs?.length) this.drawArrows(this.spot.pairs);
+    if (this.spot?.tile >= 0 && time < this.spot.until) circle(this.spot.tile, this.spot.still ? 26 : 20 + ((time / 16) % 40) / 3, 3);
   }
 }

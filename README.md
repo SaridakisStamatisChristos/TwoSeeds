@@ -13,6 +13,7 @@ Type two, three or four seeds. Each one grows an army of real neural networks th
 - **Lead** a side. Every 20 years you get one move: a fort, a road, supplies or a blessing. You never command soldiers.
 - **Read the war log.** Every line comes from something that was counted. Select one to replay that moment.
 - **Look inside** any tile: its network, its year 0 ancestor, the rules, and the code that is running.
+- **See what they learned.** The Tactics page compares each side with its own ancestors, tests whether a tactic helps, and draws it on the map.
 - **Keep champions.** Save a winning brain, send it as a link, and let it fight a friend's.
 - **Play the daily war.** Everyone gets the same rival and map. Find the seed that wins soonest.
 - **Watch the film.** Each war is cut into about a minute of turning points, which you can save as a video or a picture.
@@ -47,6 +48,7 @@ Brains change in four ways:
 | `brain.js` | The neural network, seed traits and mutation |
 | `war.js` | One day of war: decisions, battle, evolution, supply, growth |
 | `camp.js` | Training against past champions |
+| `tactics.js` | Finding out what the brains learned |
 | `events.js` | Winter, plague, flood and rebellion |
 | `moves.js` | What a leader can do, and the simple adviser that leads rivals |
 | `map.js` | Maps that are identical from every homeland |
@@ -92,6 +94,23 @@ Yes, on average. Before siege guns were last strengthened, the same 8 pairs of s
 | 600 | 52 of 80 (65%), 4 sides |
 
 A brain grows about 1 to 3 extra cells in a normal war, and about 3 to 4 by year 600. This does not prove that brains now keep improving forever. Year 600 brains beat their own year 300 brains in 47 of 80 duels with growth and 80 of 120 without, which is too few sides to tell apart. Making mutations smaller over time was also tried. It gave no clear extra benefit, so it was left out.
+
+## What do they learn?
+
+A side's brains and their own year 0 ancestors are asked how they would act in the same real places on the map. A tactic counts as learned when today's brains use it at least 15 points more often, in two exams running. It is called a discovery only if the brains then lose at least 28 of 40 duels against copies of themselves that have it taken away.
+
+In 7 complete wars (14 sides) this found 6 discoveries, on 5 sides:
+
+| Tactic | Proven on | Duels lost without it |
+|---|---|---|
+| Feed the front: send help toward the fighting | 3 sides | 29, 36 and 38 of 40 |
+| Hold the front line: do not send its troops to the rear | 3 sides | 28, 31 and 34 of 40 |
+
+- **Ganging up** on one enemy tile was learned on 7 of the 14 sides, but taking it away never clearly hurt. It is a habit, not a proven advantage.
+- **Attacking the weakest tile** is something many random brains already do, and evolution often makes it rarer.
+- **Some habits are bad.** On three sides, brains clearly did better with a new habit taken away. For one of them that habit was feeding the front, so even the best tactic does not suit every brain.
+
+The list holds 14 tactics written by hand, so it cannot find what nobody thought of. Taking a tactic away means hiding the information it needs or forbidding the choice, which can affect other behaviour too. The duels run on small maps with frozen brains, so a tactic that only pays off in a big war could be missed. Luck passes the 28 of 40 test less than once in 100 tries, but one war runs several of these tests.
 
 ## Do a leader's moves matter?
 

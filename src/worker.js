@@ -2,11 +2,12 @@
 import { War, DAYS_PER_YEAR } from './engine/war.js';
 import { Chronicle } from './engine/chronicle.js';
 import { LearningTests } from './engine/arena.js';
+import { TacticsWatch } from './engine/tactics.js';
 import { FIRST_MOVE, MOVE_GAP, whyNot } from './engine/moves.js';
 import { roundGenes } from './engine/challenge.js';
 
 const FRAME_MS = 33;
-let war, chronicle, tests, told = 0, pace = 0, owed = 0, last = 0, timer = 0, round = 0, player = -1;
+let war, chronicle, tests, tactics, told = 0, pace = 0, owed = 0, last = 0, timer = 0, round = 0, player = -1;
 
 /** Four bytes per tile: owner, troops, family colour, and flags for the drawing code. */
 function picture() {
@@ -48,11 +49,14 @@ function sendBank() {
   send('bank', { moves: war.bank[player], next, alive: war.alive[player] });
 }
 
+function sendTactics() { send('tactics', { year: tactics.year, sides: tactics.known }); }
+
 function start(setup) {
   war = new War(setup);
   player = war.leaders.indexOf('player');
   chronicle = new Chronicle(war);
   tests = new LearningTests(war);
+  tactics = new TacticsWatch(war);
   told = 0;
   const { width, height, terrain, cities, names } = war.map;
   send('ready', { map: { width, height, terrain, cities, names } });
@@ -67,6 +71,11 @@ function day() {
   chronicle.watch();
   if (war.day % DAYS_PER_YEAR === 0 || war.winner !== null) { sendYear(); sendBank(); }
   for (const job of tests.due()) send('test', { job });
+  const report = tactics.watch();
+  if (report) {
+    for (const job of report.jobs) send('test', { job });
+    sendTactics();
+  }
   sendLog();
   if (war.winner !== null) {
     const side = war.winner === 'draw' ? war.land.indexOf(Math.max(...war.land)) : war.winner;
@@ -126,8 +135,17 @@ onmessage = ({ data }) => {
   if (data.type === 'move' && data.round === round) move(data);
   if (data.type === 'end' && data.round === round && war.winner === null) { war.endSoon(); day(); sendFrame(); }
   if (data.type === 'tested' && data.round === round) {
-    send('log', { entries: [chronicle.addTest(data.result)] });
-    told = chronicle.entries.length;
+    if (data.result.kind === 'tactic') { tactics.record(data.result); sendTactics(); }
+    // A test the player asked for updates the tactics page, but is not news.
+    if (!data.asked) {
+      const entry = data.result.kind === 'tactic' ? chronicle.addTactic(data.result) : chronicle.addTest(data.result);
+      if (entry) send('log', { entries: [entry] });
+      told = chronicle.entries.length;
+    }
+  }
+  if (data.type === 'prove' && data.round === round) {
+    const job = tactics.job(data.side, data.id);
+    if (job) send('test', { job: { ...job, asked: true } });
   }
   if (!timer) run();
 };

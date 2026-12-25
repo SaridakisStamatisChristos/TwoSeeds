@@ -24,10 +24,10 @@ export const originalBrains = (name, traits) =>
   Array.from({ length: 8 }, (_, i) => founderBrain(hashText(name), traits, i));
 
 /** One duel between two frozen groups of brains. Returns the first group's share of the land. */
-export function duel(brainsA, traitsA, brainsB, traitsB, number) {
+export function duel(brainsA, traitsA, brainsB, traitsB, number, blindB = null) {
   const war = new War({
     seeds: ['now', 'then'], mapNumber: 9000 + number, size: [30, 20],
-    evolve: false, brains: [brainsA, brainsB], traits: [traitsA, traitsB],
+    evolve: false, brains: [brainsA, brainsB], traits: [traitsA, traitsB], blind: [null, blindB],
   });
   for (let d = 0; d < DUEL_DAYS && war.winner === null; d++) war.step();
   return war.winner === 0 ? 1 : war.winner === 1 ? 0 : war.land[0] / (war.land[0] + war.land[1] || 1);
